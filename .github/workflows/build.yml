@@ -351,6 +351,10 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/v') || inputs.version != ''
     runs-on: ubuntu-24.04
     steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
       - uses: actions/download-artifact@v7
         with:
           path: release-artifacts
@@ -372,10 +376,35 @@ jobs:
           TITLE="${{ env.RELEASE_TITLE }}"
           PRODUCT="${{ env.PRODUCT_NAME }}"
 
-          cat > release-notes.md <<EOF
-          # ${TITLE} ${TAG}
+          CHANGES=""
+          if git rev-parse -q --verify "refs/tags/${TAG}" >/dev/null 2>&1; then
+            TAG_MSG="$(git tag -l --format='%(contents)' "${TAG}" | sed '/^[[:space:]]*$/d')"
+            if [[ -n "$TAG_MSG" ]]; then
+              CHANGES+="${TAG_MSG}"$'\n\n'
+            fi
+            PREV_TAG="$(git describe --tags --abbrev=0 "${TAG}^" 2>/dev/null || true)"
+            if [[ -n "$PREV_TAG" ]]; then
+              LOG="$(git log "${PREV_TAG}..${TAG}" --pretty=format:'- %s (%h)' --no-merges)"
+              if [[ -n "$LOG" ]]; then
+                CHANGES+="${LOG}"$'\n'
+              fi
+            fi
+          fi
 
+          cat > release-notes.md <<EOF
           Cross-platform release of **${TITLE}** with prebuilt binaries for Linux, macOS, and Windows.
+          EOF
+
+          if [[ -n "$CHANGES" ]]; then
+            {
+              echo ""
+              echo "## What's Changed"
+              echo ""
+              printf '%s' "$CHANGES"
+            } >> release-notes.md
+          fi
+
+          cat >> release-notes.md <<EOF
 
           > For a full feature overview, controls, and build-from-source instructions, see the [README](https://github.com/${GH_REPO}#readme).
 
@@ -453,7 +482,6 @@ jobs:
               fi
             done < <(gh release view "$TAG" --repo "$GH_REPO" --json assets --jq '.assets[].name')
             gh release upload "$TAG" release-artifacts/* --repo "$GH_REPO" --clobber
-            gh release edit "$TAG" --repo "$GH_REPO" --title "${TITLE} ${TAG}" --notes-file release-notes.md
           else
             gh release create "$TAG" release-artifacts/* \
               --repo "$GH_REPO" \
