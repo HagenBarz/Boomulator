@@ -1107,7 +1107,24 @@ void BoomulatorAudioProcessorEditor::timerCallback()
 {
     visualizer.refreshFromProcessor();
     meter.refreshFromProcessor();
-    pitchEndKnob.refreshValueText();
+
+    // Periodically reap retired sample buffers on the message thread (every ~0.5 s)
+    if (++reapTickCounter >= 15)
+    {
+        reapTickCounter = 0;
+        audioProcessor.reapRetiredSamples();
+    }
+
+    const auto params = audioProcessor.readCurrentParams();
+
+    // Only refresh BASE pitch readout when pitchEnd or snapToNote actually changed
+    if (! hasInitUiCache || std::abs (params.pitchEnd - lastPitchEndForText) > 1.0e-4f
+        || params.snapToNote != lastSnapForText)
+    {
+        lastPitchEndForText = params.pitchEnd;
+        lastSnapForText     = params.snapToNote;
+        pitchEndKnob.refreshValueText();
+    }
 
     const bool procLocked = audioProcessor.isOutputLocked();
     if (outputLockBtn.getToggleState() != procLocked)
@@ -1131,13 +1148,19 @@ void BoomulatorAudioProcessorEditor::timerCallback()
     {
         midiLearnBtn.setToggleState (false, juce::dontSendNotification);
         midiLearnBtn.setButtonText ("LEARN");
+        if (activeTab == 4)
+            content.repaint (detailCardRect);
     }
 
-    // Dim Trigger Note box gently when All Notes mode is active
+    // Dim Trigger Note box gently when All Notes mode is active (only touch alpha on change)
     const bool singleNote = (midiNoteModeBox.getSelectedItemIndex() == 1);
-    midiTriggerNoteBox.setAlpha (singleNote ? 1.0f : 0.52f);
+    if (! hasInitUiCache || singleNote != lastSingleNoteAlpha)
+    {
+        lastSingleNoteAlpha = singleNote;
+        midiTriggerNoteBox.setAlpha (singleNote ? 1.0f : 0.52f);
+    }
 
-    // Live MIDI activity LED hold
+    // Live MIDI activity LED hold (only repaint Tab 4 on state change)
     const auto midiSnap = audioProcessor.getMidiMonitorSnapshot();
     if (midiSnap.sequence != lastMidiMonitorSeq)
     {
@@ -1163,10 +1186,48 @@ void BoomulatorAudioProcessorEditor::timerCallback()
         content.repaint (detailCardRect.withHeight (34));
     }
 
+    // Change-gated repaints for active detail tabs (0% idle UI CPU!)
     if (activeTab == 2)
-        sampleSlot.repaint();
-    else if (activeTab == 4 || activeTab == 5)
-        content.repaint (detailCardRect);
+    {
+        sampleSlot.refreshIfNeeded();
+    }
+    else if (activeTab == 4)
+    {
+        if (! hasInitUiCache || params.keytrack != lastMidiTabKeytrack || singleNote != lastMidiTabSingle)
+        {
+            lastMidiTabKeytrack = params.keytrack;
+            lastMidiTabSingle   = singleNote;
+            content.repaint (detailCardRect);
+        }
+    }
+    else if (activeTab == 5)
+    {
+        // Compact FNV-1a hash of the exact fields drawn on the SIGNAL flow diagram
+        uint32_t h = 2166136261u;
+        auto mix = [&h] (uint32_t v) noexcept { h ^= v; h *= 16777619u; };
+        mix (static_cast<uint32_t> (params.clickLevel > 0.005f));
+        mix (static_cast<uint32_t> (params.osc2Mix > 0.005f));
+        mix (static_cast<uint32_t> (params.drive > 0.005f && params.driveMix > 0.005f));
+        mix (static_cast<uint32_t> (params.driveType));
+        mix (static_cast<uint32_t> (params.subLevel > 0.005f));
+        mix (static_cast<uint32_t> (params.sampleLevel > 0.005f));
+        mix (static_cast<uint32_t> (params.clickPreSat));
+        mix (static_cast<uint32_t> (params.samplePreSat));
+        mix (static_cast<uint32_t> (params.outputLimiter));
+        mix (static_cast<uint32_t> (juce::roundToInt (params.pitchEnd * 10.0f)));
+        mix (static_cast<uint32_t> (params.snapToNote));
+        mix (static_cast<uint32_t> (params.keytrack));
+        mix (static_cast<uint32_t> (params.phaseReset));
+        mix (audioProcessor.getSampleGeneration());
+
+        if (! hasInitUiCache || h != lastSignalTabHash)
+        {
+            lastSignalTabHash = h;
+            content.repaint (detailCardRect);
+        }
+    }
+
+    hasInitUiCache = true;
 }
 
 //==============================================================================

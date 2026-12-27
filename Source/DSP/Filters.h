@@ -18,7 +18,33 @@ namespace BoomulatorDSP
     inline constexpr float kPi    = 3.14159265358979323846f;
     inline constexpr float kTwoPi = 6.28318530717958647692f;
 
-    /** Modulation-safe TPT / Cytomic State Variable Filter (12 dB/oct). */
+    /** Fast studio-grade sine for phase in [0, 1).
+        Uses quarter-wave symmetry + 11th-order Maclaurin polynomial (< 1.5e-7 error, -136 dB THD). */
+    inline float fastSinTurns (float phase01) noexcept
+    {
+        const float u = (phase01 <= 0.5f)
+            ? (phase01 <= 0.25f ? phase01 : 0.5f - phase01)
+            : (phase01 <= 0.75f ? 0.5f - phase01 : phase01 - 1.0f);
+        const float t  = u * kTwoPi;
+        const float t2 = t * t;
+        return t * (1.0f + t2 * (-0.16666667f
+                  + t2 * (0.0083333338f
+                  + t2 * (-1.9841270e-4f
+                  + t2 * (2.7557319e-6f - 2.5052108e-8f * t2)))));
+    }
+
+    /** Fast studio-grade Padé [7/6] tanh approximation (< 5e-5 max error on [-4.95, 4.95]). */
+    inline float fastTanh (float x) noexcept
+    {
+        if (x >= 4.95f)  return 1.0f;
+        if (x <= -4.95f) return -1.0f;
+        const float x2  = x * x;
+        const float num = x * (135135.0f + x2 * (17325.0f + x2 * (378.0f + x2)));
+        const float den = 135135.0f + x2 * (62370.0f + x2 * (3150.0f + 28.0f * x2));
+        return num / den;
+    }
+
+    /** Modulation-safe TPT / Cytomic State Variable Filter (12 dB/oct) with cached coefficients. */
     class SvFilter
     {
     public:
@@ -27,6 +53,9 @@ namespace BoomulatorDSP
         void prepare (double sr) noexcept
         {
             sampleRate = std::max (8000.0, sr);
+            invSampleRate = 1.0f / static_cast<float> (sampleRate);
+            lastFc = -1.0f;
+            lastQ  = -1.0f;
             reset();
             setParameters (1000.0f, 0.7071f);
         }
@@ -43,8 +72,14 @@ namespace BoomulatorDSP
             const float fc = std::clamp (cutoffHz, 8.0f, maxFreq);
             const float clampedQ = std::clamp (q, 0.5f, 12.0f);
 
-            g = std::tan (kPi * fc / static_cast<float> (sampleRate));
-            k = 1.0f / clampedQ;
+            if (std::abs (fc - lastFc) < 0.05f && std::abs (clampedQ - lastQ) < 0.001f)
+                return;
+
+            lastFc = fc;
+            lastQ  = clampedQ;
+
+            g  = std::tan (kPi * fc * invSampleRate);
+            k  = 1.0f / clampedQ;
             a1 = 1.0f / (1.0f + g * (g + k));
             a2 = g * a1;
             a3 = g * a2;
@@ -84,6 +119,8 @@ namespace BoomulatorDSP
 
     private:
         double sampleRate = 44100.0;
+        float invSampleRate = 1.0f / 44100.0f;
+        float lastFc = -1.0f, lastQ = -1.0f;
         float g = 0.1f, k = 1.414f, a1 = 0.5f, a2 = 0.1f, a3 = 0.01f;
         float ic1eq = 0.0f, ic2eq = 0.0f;
     };

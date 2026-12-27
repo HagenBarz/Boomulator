@@ -136,18 +136,99 @@ namespace BoomulatorParams
         {
             // Exponential decay (k > 0)
             const float k = -curve * 6.5f;
-            const float denom = 1.0f - std::exp (-k);
-            return (std::exp (-k * clampedT) - std::exp (-k)) / denom;
+            const float eMin = std::exp (-k);
+            return (std::exp (-k * clampedT) - eMin) / (1.0f - eMin);
         }
         else
         {
             // Convex decay: stays fuller longer, then drops
             const float k = curve * 4.5f;
-            const float denom = 1.0f - std::exp (-k);
-            const float inv = (std::exp (-k * (1.0f - clampedT)) - std::exp (-k)) / denom;
-            return 1.0f - inv;
+            const float eMin = std::exp (-k);
+            return (1.0f - std::exp (-k * (1.0f - clampedT))) / (1.0f - eMin);
         }
     }
+
+    /** Zero-exp-per-sample incremental evaluator for evalDecayCurve() over a small block.
+        Anchored at tStart once per sub-block, then advances by 1 multiply per sample! */
+    struct DecayCurveStepper
+    {
+        void prepare (float tStart, float dtPerSample, float curve) noexcept
+        {
+            tCur = tStart;
+            dt   = dtPerSample;
+
+            if (std::abs (curve) < 1.0e-4f)
+            {
+                isLinear = true;
+                return;
+            }
+
+            isLinear = false;
+            const float clampedT = juce::jlimit (0.0f, 1.0f, tStart);
+            if (curve < 0.0f)
+            {
+                const float k        = -curve * 6.5f;
+                const float eMin     = std::exp (-k);
+                const float invDenom = 1.0f / (1.0f - eMin);
+                offset = -eMin * invDenom;
+                scale  =  invDenom;
+                expCur = std::exp (-k * clampedT);
+                expMul = std::exp (-k * dtPerSample);
+            }
+            else
+            {
+                const float k        = curve * 4.5f;
+                const float eMin     = std::exp (-k);
+                const float invDenom = 1.0f / (1.0f - eMin);
+                offset =  invDenom;
+                scale  = -invDenom;
+                expCur = std::exp (-k * (1.0f - clampedT));
+                expMul = std::exp ( k * dtPerSample);
+            }
+        }
+
+        /** Evaluates current value and advances by one sample. */
+        inline float next() noexcept
+        {
+            float val = 0.0f;
+            if (tCur <= 0.0f)
+            {
+                val = 1.0f;
+                tCur += dt;
+                // Re-anchor expCur at tCur if we just crossed 0 from negative tStart
+                if (! isLinear && tCur > 0.0f)
+                    expCur *= expMul;
+                return val;
+            }
+
+            if (tCur >= 1.0f)
+            {
+                tCur += dt;
+                return 0.0f;
+            }
+
+            if (isLinear)
+            {
+                val = 1.0f - tCur;
+            }
+            else
+            {
+                val = std::clamp (offset + scale * expCur, 0.0f, 1.0f);
+                expCur *= expMul;
+            }
+
+            tCur += dt;
+            return val;
+        }
+
+        float tCur   = 0.0f;
+        float dt     = 0.0f;
+        float offset = 0.0f;
+        float scale  = 1.0f;
+        float expCur = 1.0f;
+        float expMul = 1.0f;
+        bool  isLinear = true;
+    };
 
     inline juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
     {

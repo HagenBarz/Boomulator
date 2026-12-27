@@ -2,8 +2,9 @@
   ==============================================================================
 
     Boomulator - DSP/KickSynth.h
-    Dual-voice choke manager, Stereo Mono-Maker, Output Gain + Limiter/Clipper,
-    real-time Peak/RMS metering, and triggered waveform snapshot capture.
+    4-voice choke manager, block-based DSP engine with idle fast-path,
+    smart Stereo Mono-Maker, smoothed Output Gain + Limiter/Clipper,
+    block-size-independent Peak/RMS metering, and 4-slot ring oscilloscope capture.
 
   ==============================================================================
 */
@@ -11,15 +12,19 @@
 #pragma once
 
 #include "KickVoice.h"
+#include <algorithm>
 #include <array>
 #include <atomic>
+#include <cmath>
 
 namespace BoomulatorDSP
 {
     class KickSynth
     {
     public:
-        static constexpr int kScopeSize = 512;
+        static constexpr int kScopeSize    = 512;
+        static constexpr int kNumVoices    = 4;
+        static constexpr int kSubBlockSize = 32;
 
         void prepare (double sr) noexcept
         {
@@ -28,8 +33,15 @@ namespace BoomulatorDSP
                 v.prepare (sampleRate);
 
             monoMaker.prepare (sampleRate);
+            monoMakerTailMax = static_cast<int> (sampleRate * 0.12);
+            monoMakerTailSamples = 0;
+
             limiterEnv = 1.0f;
             limiterReleaseCoeff = std::exp (-1.0f / (0.045f * static_cast<float> (sampleRate)));
+
+            outGainSmoothCoeff = 1.0f - std::exp (-1.0f / (0.005f * static_cast<float> (sampleRate)));
+            smoothedOutGain = 1.0f;
+            outGainInitialized = false;
 
             rmsDecayCoeff = std::exp (-1.0f / (0.12f * static_cast<float> (sampleRate)));
             rmsSqL = 0.0f;
@@ -38,6 +50,9 @@ namespace BoomulatorDSP
             scopeWriteIdx = 0;
             scopeSampleCounter = 0;
             scopeDecim = std::max (1, static_cast<int> (std::round (sampleRate * 0.35 / static_cast<double> (kScopeSize))));
+            scopeWorkBuffer.fill (0.0f);
+            for (auto& slot : scopeRing)
+                slot.fill (0.0f);
         }
 
         void reset() noexcept
@@ -45,18 +60,43 @@ namespace BoomulatorDSP
             for (auto& v : voices)
                 v.reset();
             monoMaker.reset();
+            monoMakerTailSamples = 0;
             limiterEnv = 1.0f;
+            outGainInitialized = false;
+            rmsSqL = 0.0f;
+            rmsSqR = 0.0f;
         }
 
         void trigger (int midiNote, float velocity, const KickParams& p,
-                      std::shared_ptr<const SampleData> sample) noexcept
+                      const SampleData* sample) noexcept
         {
-            // Choke currently active voice so fast kicks never click or muddy the sub
-            voices[activeVoiceIdx].startChoke();
+            // Choke all currently active voices cleanly (4-voice pool prevents stealing mid-choke voices)
+            int chosenIdx = -1;
+            for (int i = 0; i < kNumVoices; ++i)
+            {
+                if (voices[i].isActive())
+                    voices[i].startChoke();
+                else if (chosenIdx < 0)
+                    chosenIdx = i;
+            }
 
-            activeVoiceIdx = 1 - activeVoiceIdx;
+            // Fallback if all 4 voices are simultaneously choking: pick the quietest / oldest voice
+            if (chosenIdx < 0)
+            {
+                chosenIdx = 0;
+                float lowestGain = voices[0].getChokeGain();
+                for (int i = 1; i < kNumVoices; ++i)
+                {
+                    if (voices[i].getChokeGain() < lowestGain)
+                    {
+                        lowestGain = voices[i].getChokeGain();
+                        chosenIdx = i;
+                    }
+                }
+            }
+
             ++triggerCounter;
-            voices[activeVoiceIdx].trigger (midiNote, velocity, p, std::move (sample), triggerCounter * 2654435761u);
+            voices[chosenIdx].trigger (midiNote, velocity, p, sample, triggerCounter * 2654435761u);
 
             // Start a fresh triggered oscilloscope capture covering the visible window
             const float windowSec = std::clamp ((std::max (p.ampDecayMs + p.ampHoldMs, p.subDecayMs) + p.clickPosMs) * 0.00115f,
@@ -65,122 +105,236 @@ namespace BoomulatorDSP
             scopeWriteIdx = 0;
             scopeSampleCounter = 0;
             scopePeakAccum = 0.0f;
+            scopeWorkBuffer.fill (0.0f); // zero once on trigger instead of repeatedly inside audio loop
             scopeCapturing = true;
         }
 
-        inline void processSample (const KickParams& p, float& outL, float& outR) noexcept
+        /** Returns the smallest non-zero sample generation currently referenced by any active voice (0 if none). */
+        uint32_t getOldestActiveSampleGen() const noexcept
         {
-            float sumL = 0.0f;
-            float sumR = 0.0f;
+            uint32_t oldest = 0;
+            for (const auto& v : voices)
+            {
+                const uint32_t g = v.getActiveSampleGen();
+                if (g != 0u && (oldest == 0u || g < oldest))
+                    oldest = g;
+            }
+            return oldest;
+        }
 
-            for (auto& v : voices)
+        /** Block-based stereo/mono audio rendering (splits internally into 32-sample sub-blocks). */
+        void processBlock (const KickParams& p, float* outL, float* outR, int numSamples) noexcept
+        {
+            if (numSamples <= 0)
+                return;
+
+            // Compute target output gain ONCE per block (not per sample!)
+            const float targetOutGain = std::pow (10.0f, p.outputGainDb * 0.05f);
+            if (! outGainInitialized)
+            {
+                smoothedOutGain = targetOutGain;
+                outGainInitialized = true;
+            }
+
+            // Idle fast-path: skip all DSP when silent and settled
+            bool anyVoiceActive = false;
+            for (const auto& v : voices)
             {
                 if (v.isActive())
                 {
-                    float vl = 0.0f, vr = 0.0f;
-                    v.renderSample (p, vl, vr);
-                    sumL += vl;
-                    sumR += vr;
+                    anyVoiceActive = true;
+                    break;
                 }
             }
 
-            // Mono-maker below configurable crossover frequency
-            monoMaker.process (sumL, sumR, p.monoFreq);
-
-            // Output gain
-            const float outGain = std::pow (10.0f, p.outputGainDb * 0.05f);
-            sumL *= outGain;
-            sumR *= outGain;
-
-            // Output protection: Off / Soft Clip / Brickwall Limiter (-0.3 dBFS)
-            constexpr float ceiling = 0.96605f; // -0.3 dBFS
-            bool didClipOrLimit = false;
-
-            if (p.outputLimiter == 1) // Soft Clip
+            if (! anyVoiceActive && monoMakerTailSamples <= 0 && ! scopeCapturing
+                && std::abs (limiterEnv - 1.0f) < 1.0e-4f
+                && rmsSqL < 1.0e-12f && rmsSqR < 1.0e-12f)
             {
-                const float peak = std::max (std::abs (sumL), std::abs (sumR));
-                if (peak > ceiling * 0.85f)
-                    didClipOrLimit = true;
-                sumL = ceiling * std::tanh (sumL / ceiling);
-                sumR = ceiling * std::tanh (sumR / ceiling);
+                smoothedOutGain = targetOutGain;
+                rmsSqL = 0.0f;
+                rmsSqR = 0.0f;
+                limiterEnv = 1.0f;
+                std::fill_n (outL, numSamples, 0.0f);
+                if (outR != nullptr)
+                    std::fill_n (outR, numSamples, 0.0f);
+                return;
             }
-            else if (p.outputLimiter == 2) // Brickwall Limiter + Safety Clip
-            {
-                const float peak = std::max (std::abs (sumL), std::abs (sumR));
-                const float desiredGain = (peak > ceiling) ? (ceiling / peak) : 1.0f;
 
-                if (desiredGain < limiterEnv)
+            constexpr float ceiling    = 0.96605f; // -0.3 dBFS
+            constexpr float invCeiling = 1.0f / ceiling;
+            const float oneMinusRmsDecay = 1.0f - rmsDecayCoeff;
+
+            int offset = 0;
+            while (offset < numSamples)
+            {
+                const int chunk = std::min (kSubBlockSize, numSamples - offset);
+
+                float sumL[kSubBlockSize];
+                float sumR[kSubBlockSize];
+                std::fill_n (sumL, chunk, 0.0f);
+                std::fill_n (sumR, chunk, 0.0f);
+
+                bool anyStereo = false;
+                for (auto& v : voices)
                 {
-                    limiterEnv = desiredGain; // instant attack for brickwall protection
-                    didClipOrLimit = true;
+                    if (v.isActive())
+                        v.renderBlock (p, sumL, sumR, chunk, anyStereo);
                 }
-                else
+
+                // Smart Mono-Maker: only run 8-SVF crossover when stereo content is active or settling
+                bool runMonoMaker = false;
+                if (p.monoFreq >= 15.0f)
                 {
-                    limiterEnv = desiredGain + (limiterEnv - desiredGain) * limiterReleaseCoeff;
-                }
-
-                sumL = std::clamp (sumL * limiterEnv, -ceiling, ceiling);
-                sumR = std::clamp (sumR * limiterEnv, -ceiling, ceiling);
-            }
-            else
-            {
-                if (std::abs (sumL) > 1.0f || std::abs (sumR) > 1.0f)
-                    didClipOrLimit = true;
-            }
-
-            // Update Peak / RMS accumulators
-            const float absL = std::abs (sumL);
-            const float absR = std::abs (sumR);
-            blockPeakL = std::max (blockPeakL, absL);
-            blockPeakR = std::max (blockPeakR, absR);
-            rmsSqL = rmsSqL * rmsDecayCoeff + (sumL * sumL) * (1.0f - rmsDecayCoeff);
-            rmsSqR = rmsSqR * rmsDecayCoeff + (sumR * sumR) * (1.0f - rmsDecayCoeff);
-            if (didClipOrLimit)
-                blockClipped = true;
-
-            // Update triggered waveform visualizer snapshot
-            if (scopeCapturing)
-            {
-                const float mono = 0.5f * (sumL + sumR);
-                if (std::abs (mono) > std::abs (scopePeakAccum))
-                    scopePeakAccum = mono;
-
-                ++scopeSampleCounter;
-                if (scopeSampleCounter >= scopeDecim)
-                {
-                    scopeWorkBuffer[static_cast<size_t> (scopeWriteIdx)] = scopePeakAccum;
-                    scopePeakAccum = 0.0f;
-                    scopeSampleCounter = 0;
-                    ++scopeWriteIdx;
-
-                    if (scopeWriteIdx >= kScopeSize)
+                    if (anyStereo)
                     {
-                        publishScope();
-                        scopeCapturing = false;
+                        monoMakerTailSamples = monoMakerTailMax;
+                        runMonoMaker = true;
                     }
-                    else if ((scopeWriteIdx & 31) == 0)
+                    else if (monoMakerTailSamples > 0)
                     {
-                        // Progressive publish so long decays animate live
-                        for (int i = scopeWriteIdx; i < kScopeSize; ++i)
-                            scopeWorkBuffer[static_cast<size_t> (i)] = 0.0f;
-                        publishScope();
+                        runMonoMaker = true;
+                        monoMakerTailSamples -= chunk;
+                        if (monoMakerTailSamples <= 0)
+                        {
+                            monoMakerTailSamples = 0;
+                            monoMaker.reset();
+                            runMonoMaker = false;
+                        }
                     }
                 }
-            }
+                else if (monoMakerTailSamples > 0)
+                {
+                    monoMakerTailSamples = 0;
+                    monoMaker.reset();
+                }
 
-            outL = sumL;
-            outR = sumR;
+                if (runMonoMaker)
+                {
+                    monoMaker.setFrequency (p.monoFreq);
+                    for (int i = 0; i < chunk; ++i)
+                        monoMaker.process (sumL[i], sumR[i], p.monoFreq);
+                }
+
+                // Smoothed Output Gain + Limiter/SoftClip + Metering + Scope
+                const bool stereoOut = (outR != nullptr);
+                float* dstL = outL + offset;
+                float* dstR = stereoOut ? (outR + offset) : nullptr;
+
+                for (int i = 0; i < chunk; ++i)
+                {
+                    smoothedOutGain += (targetOutGain - smoothedOutGain) * outGainSmoothCoeff;
+                    float sL = sumL[i] * smoothedOutGain;
+                    float sR = sumR[i] * smoothedOutGain;
+
+                    bool didClipOrLimit = false;
+                    if (p.outputLimiter == 1) // Soft Clip
+                    {
+                        const float peak = std::max (std::abs (sL), std::abs (sR));
+                        if (peak > ceiling * 0.85f)
+                            didClipOrLimit = true;
+                        sL = ceiling * fastTanh (sL * invCeiling);
+                        sR = anyStereo || runMonoMaker ? (ceiling * fastTanh (sR * invCeiling)) : sL;
+                    }
+                    else if (p.outputLimiter == 2) // Brickwall Limiter + Safety Clip
+                    {
+                        const float peak = std::max (std::abs (sL), std::abs (sR));
+                        const float desiredGain = (peak > ceiling) ? (ceiling / peak) : 1.0f;
+
+                        if (desiredGain < limiterEnv)
+                        {
+                            limiterEnv = desiredGain; // instant attack for brickwall protection
+                            didClipOrLimit = true;
+                        }
+                        else
+                        {
+                            limiterEnv = desiredGain + (limiterEnv - desiredGain) * limiterReleaseCoeff;
+                        }
+
+                        sL = std::clamp (sL * limiterEnv, -ceiling, ceiling);
+                        sR = std::clamp (sR * limiterEnv, -ceiling, ceiling);
+                    }
+                    else
+                    {
+                        if (std::abs (sL) > 1.0f || std::abs (sR) > 1.0f)
+                            didClipOrLimit = true;
+                    }
+
+                    // Update Peak / RMS accumulators
+                    const float absL = std::abs (sL);
+                    const float absR = std::abs (sR);
+                    if (absL > blockPeakL) blockPeakL = absL;
+                    if (absR > blockPeakR) blockPeakR = absR;
+                    rmsSqL = rmsSqL * rmsDecayCoeff + (sL * sL) * oneMinusRmsDecay;
+                    rmsSqR = rmsSqR * rmsDecayCoeff + (sR * sR) * oneMinusRmsDecay;
+                    if (didClipOrLimit)
+                        blockClipped = true;
+
+                    // Update triggered waveform visualizer snapshot
+                    if (scopeCapturing)
+                    {
+                        const float mono = 0.5f * (sL + sR);
+                        if (std::abs (mono) > std::abs (scopePeakAccum))
+                            scopePeakAccum = mono;
+
+                        ++scopeSampleCounter;
+                        if (scopeSampleCounter >= scopeDecim)
+                        {
+                            scopeWorkBuffer[static_cast<size_t> (scopeWriteIdx)] = scopePeakAccum;
+                            scopePeakAccum = 0.0f;
+                            scopeSampleCounter = 0;
+                            ++scopeWriteIdx;
+
+                            if (scopeWriteIdx >= kScopeSize)
+                            {
+                                publishScope();
+                                scopeCapturing = false;
+                            }
+                            else if ((scopeWriteIdx & 31) == 0)
+                            {
+                                // Tail of scopeWorkBuffer was already zeroed on trigger()
+                                publishScope();
+                            }
+                        }
+                    }
+
+                    if (stereoOut)
+                    {
+                        dstL[i] = sL;
+                        dstR[i] = sR;
+                    }
+                    else
+                    {
+                        dstL[i] = 0.5f * (sL + sR);
+                    }
+                }
+
+                offset += chunk;
+            }
         }
 
-        void flushMetersToAtomics() noexcept
+        void flushMetersToAtomics (int numSamples) noexcept
         {
             const float prevPeakL = meterPeakL.load (std::memory_order_relaxed);
             const float prevPeakR = meterPeakR.load (std::memory_order_relaxed);
 
-            meterPeakL.store (std::max (blockPeakL, prevPeakL * 0.85f), std::memory_order_relaxed);
-            meterPeakR.store (std::max (blockPeakR, prevPeakR * 0.85f), std::memory_order_relaxed);
-            meterRmsL.store  (std::sqrt (std::max (0.0f, rmsSqL)),     std::memory_order_relaxed);
-            meterRmsR.store  (std::sqrt (std::max (0.0f, rmsSqR)),     std::memory_order_relaxed);
+            // Time-based peak decay (~90 ms tau), independent of host audio buffer size
+            const float decay = (numSamples > 0)
+                ? std::exp (-static_cast<float> (numSamples) / (0.09f * static_cast<float> (sampleRate)))
+                : 0.85f;
+
+            float newPeakL = std::max (blockPeakL, prevPeakL * decay);
+            float newPeakR = std::max (blockPeakR, prevPeakR * decay);
+            if (newPeakL < 1.0e-6f) newPeakL = 0.0f;
+            if (newPeakR < 1.0e-6f) newPeakR = 0.0f;
+
+            const float newRmsL = (rmsSqL > 1.0e-12f) ? std::sqrt (rmsSqL) : 0.0f;
+            const float newRmsR = (rmsSqR > 1.0e-12f) ? std::sqrt (rmsSqR) : 0.0f;
+
+            meterPeakL.store (newPeakL, std::memory_order_relaxed);
+            meterPeakR.store (newPeakR, std::memory_order_relaxed);
+            meterRmsL.store  (newRmsL,  std::memory_order_relaxed);
+            meterRmsR.store  (newRmsR,  std::memory_order_relaxed);
             if (blockClipped)
                 meterClipped.store (true, std::memory_order_relaxed);
 
@@ -200,28 +354,33 @@ namespace BoomulatorDSP
 
         void copyScopeData (std::array<float, kScopeSize>& dest) const noexcept
         {
-            const int idx = publishedScopeIdx.load (std::memory_order_acquire);
-            dest = scopeDoubleBuffer[static_cast<size_t> (idx)];
+            const int idx = publishedScopeIdx.load (std::memory_order_acquire) & 3;
+            dest = scopeRing[static_cast<size_t> (idx)];
         }
 
     private:
         void publishScope() noexcept
         {
-            const int nextIdx = 1 - publishedScopeIdx.load (std::memory_order_relaxed);
-            scopeDoubleBuffer[static_cast<size_t> (nextIdx)] = scopeWorkBuffer;
+            const int nextIdx = (publishedScopeIdx.load (std::memory_order_relaxed) + 1) & 3;
+            scopeRing[static_cast<size_t> (nextIdx)] = scopeWorkBuffer;
             publishedScopeIdx.store (nextIdx, std::memory_order_release);
             scopeVersion.fetch_add (1, std::memory_order_release);
         }
 
         double sampleRate = 44100.0;
-        KickVoice voices[2];
-        int activeVoiceIdx = 0;
+        KickVoice voices[kNumVoices];
         uint32_t triggerCounter = 0;
 
         MonoMaker monoMaker;
+        int monoMakerTailMax = 5292;
+        int monoMakerTailSamples = 0;
 
         float limiterEnv = 1.0f;
         float limiterReleaseCoeff = 0.999f;
+
+        float smoothedOutGain = 1.0f;
+        float outGainSmoothCoeff = 0.005f;
+        bool  outGainInitialized = false;
 
         float rmsDecayCoeff = 0.999f;
         float rmsSqL = 0.0f, rmsSqR = 0.0f;
@@ -235,7 +394,7 @@ namespace BoomulatorDSP
         std::atomic<bool>  meterClipped { false };
 
         std::array<float, kScopeSize> scopeWorkBuffer {};
-        std::array<std::array<float, kScopeSize>, 2> scopeDoubleBuffer {};
+        std::array<std::array<float, kScopeSize>, 4> scopeRing {};
         std::atomic<int> publishedScopeIdx { 0 };
         std::atomic<uint32_t> scopeVersion { 0 };
 

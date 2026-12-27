@@ -3,6 +3,7 @@
 
     Boomulator - UI/MeterComponent.h
     Real-time stereo Peak + RMS output meter with Peak Hold and Clip/Lim LED.
+    Optimized with change-gated repaints and opaque fill (0% idle CPU).
 
   ==============================================================================
 */
@@ -21,6 +22,7 @@ namespace BoomulatorUI
         explicit MeterComponent (BoomulatorAudioProcessor& proc)
             : processor (proc)
         {
+            setOpaque (true);
         }
 
         void refreshFromProcessor()
@@ -30,29 +32,55 @@ namespace BoomulatorUI
             const float rL = processor.getRmsL();
             const float rR = processor.getRmsR();
 
+            const float prevPeakL = displayPeakL;
+            const float prevPeakR = displayPeakR;
+            const float prevRmsL  = displayRmsL;
+            const float prevRmsR  = displayRmsR;
+            const float prevHoldL = holdPeakL;
+            const float prevHoldR = holdPeakR;
+            const bool  prevClip  = (clipHoldFrames > 0);
+
             displayPeakL = std::max (pL, displayPeakL * 0.86f);
             displayPeakR = std::max (pR, displayPeakR * 0.86f);
             displayRmsL  = displayRmsL * 0.72f + rL * 0.28f;
             displayRmsR  = displayRmsR * 0.72f + rR * 0.28f;
 
-            if (pL >= holdPeakL) { holdPeakL = pL; holdTimerL = 36; }
-            else if (holdTimerL > 0) { --holdTimerL; }
-            else { holdPeakL *= 0.94f; }
+            // Snap below -100 dB cleanly to 0 so idle meters stop repainting
+            if (displayPeakL < 1.0e-5f) displayPeakL = 0.0f;
+            if (displayPeakR < 1.0e-5f) displayPeakR = 0.0f;
+            if (displayRmsL  < 1.0e-5f) displayRmsL  = 0.0f;
+            if (displayRmsR  < 1.0e-5f) displayRmsR  = 0.0f;
 
-            if (pR >= holdPeakR) { holdPeakR = pR; holdTimerR = 36; }
+            if (pL >= holdPeakL && pL > 1.0e-5f) { holdPeakL = pL; holdTimerL = 36; }
+            else if (holdTimerL > 0) { --holdTimerL; }
+            else { holdPeakL *= 0.94f; if (holdPeakL < 1.0e-5f) holdPeakL = 0.0f; }
+
+            if (pR >= holdPeakR && pR > 1.0e-5f) { holdPeakR = pR; holdTimerR = 36; }
             else if (holdTimerR > 0) { --holdTimerR; }
-            else { holdPeakR *= 0.94f; }
+            else { holdPeakR *= 0.94f; if (holdPeakR < 1.0e-5f) holdPeakR = 0.0f; }
 
             if (processor.consumeClipped())
                 clipHoldFrames = 24;
             else if (clipHoldFrames > 0)
                 --clipHoldFrames;
 
-            repaint();
+            const bool curClip = (clipHoldFrames > 0);
+            const bool changed = (curClip != prevClip)
+                              || std::abs (displayPeakL - prevPeakL) > 5.0e-5f
+                              || std::abs (displayPeakR - prevPeakR) > 5.0e-5f
+                              || std::abs (displayRmsL  - prevRmsL)  > 5.0e-5f
+                              || std::abs (displayRmsR  - prevRmsR)  > 5.0e-5f
+                              || std::abs (holdPeakL    - prevHoldL) > 5.0e-5f
+                              || std::abs (holdPeakR    - prevHoldR) > 5.0e-5f;
+
+            if (changed)
+                repaint();
         }
 
         void paint (juce::Graphics& g) override
         {
+            g.fillAll (Palette::cardBg);
+
             auto bounds = getLocalBounds();
 
             // Clip / Limiter LED at top

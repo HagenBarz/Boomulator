@@ -102,9 +102,11 @@ public:
     /** Sample Layer */
     bool loadSampleFromFile (const juce::File& file);
     void clearSample();
+    void reapRetiredSamples();
     juce::String getLoadedSampleName() const;
     juce::String getLoadedSamplePath() const;
     std::shared_ptr<const BoomulatorDSP::SampleData> getLoadedSampleSnapshot() const;
+    uint32_t getSampleGeneration() const noexcept { return publishedSampleGen.load (std::memory_order_acquire); }
 
     /** Metering & Scope access for UI */
     float getPeakL() const noexcept { return synth.getPeakL(); }
@@ -203,13 +205,16 @@ private:
     BoomulatorPresets::PresetManager presetManager;
     std::atomic<bool> outputLocked { true };
 
-    // Sample layer state
+    // Sample layer state (lock-free audio handoff: audio thread never locks or frees memory!)
     juce::AudioFormatManager formatManager;
-    mutable juce::SpinLock sampleLock;
+    mutable juce::CriticalSection sampleUiLock; // UI / state threads ONLY (never acquired in processBlock)
     std::shared_ptr<const BoomulatorDSP::SampleData> sharedSample;
-    std::shared_ptr<const BoomulatorDSP::SampleData> audioThreadSample;
-    std::atomic<uint32_t> sampleGeneration { 0 };
-    uint32_t lastAudioSampleGen = 0;
+    std::vector<std::shared_ptr<const BoomulatorDSP::SampleData>> retiredSamples;
+    uint32_t nextSampleGen = 1;
+
+    std::atomic<const BoomulatorDSP::SampleData*> publishedSamplePtr { nullptr };
+    std::atomic<uint32_t> publishedSampleGen      { 0 };
+    std::atomic<uint32_t> audioMinActiveSampleGen { 0 };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (BoomulatorAudioProcessor)
 };

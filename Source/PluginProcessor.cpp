@@ -276,37 +276,65 @@ bool BoomulatorAudioProcessor::loadSampleFromFile (const juce::File& file)
     newSample->filePath   = file.getFullPathName();
 
     {
-        const juce::SpinLock::ScopedLockType lock (sampleLock);
+        const juce::ScopedLock lock (sampleUiLock);
+        newSample->generation = nextSampleGen++;
+        if (sharedSample != nullptr)
+            retiredSamples.push_back (std::move (sharedSample));
         sharedSample = std::move (newSample);
+        publishedSamplePtr.store (sharedSample.get(), std::memory_order_release);
+        publishedSampleGen.store (sharedSample->generation, std::memory_order_release);
     }
-    sampleGeneration.fetch_add (1, std::memory_order_release);
+
+    reapRetiredSamples();
     return true;
 }
 
 void BoomulatorAudioProcessor::clearSample()
 {
     {
-        const juce::SpinLock::ScopedLockType lock (sampleLock);
-        sharedSample.reset();
+        const juce::ScopedLock lock (sampleUiLock);
+        const uint32_t clearGen = nextSampleGen++;
+        if (sharedSample != nullptr)
+            retiredSamples.push_back (std::move (sharedSample));
+        publishedSamplePtr.store (nullptr, std::memory_order_release);
+        publishedSampleGen.store (clearGen, std::memory_order_release);
     }
-    sampleGeneration.fetch_add (1, std::memory_order_release);
+
+    reapRetiredSamples();
+}
+
+void BoomulatorAudioProcessor::reapRetiredSamples()
+{
+    const juce::ScopedLock lock (sampleUiLock);
+    if (retiredSamples.empty())
+        return;
+
+    // Only destroy retired SampleData buffers once the audio thread confirms no voice references them
+    const uint32_t safeGen = audioMinActiveSampleGen.load (std::memory_order_acquire);
+    retiredSamples.erase (
+        std::remove_if (retiredSamples.begin(), retiredSamples.end(),
+                        [safeGen] (const std::shared_ptr<const BoomulatorDSP::SampleData>& ptr)
+                        {
+                            return ptr == nullptr || ptr->generation < safeGen;
+                        }),
+        retiredSamples.end());
 }
 
 juce::String BoomulatorAudioProcessor::getLoadedSampleName() const
 {
-    const juce::SpinLock::ScopedLockType lock (sampleLock);
+    const juce::ScopedLock lock (sampleUiLock);
     return sharedSample != nullptr ? sharedSample->name : juce::String();
 }
 
 juce::String BoomulatorAudioProcessor::getLoadedSamplePath() const
 {
-    const juce::SpinLock::ScopedLockType lock (sampleLock);
+    const juce::ScopedLock lock (sampleUiLock);
     return sharedSample != nullptr ? sharedSample->filePath : juce::String();
 }
 
 std::shared_ptr<const BoomulatorDSP::SampleData> BoomulatorAudioProcessor::getLoadedSampleSnapshot() const
 {
-    const juce::SpinLock::ScopedLockType lock (sampleLock);
+    const juce::ScopedLock lock (sampleUiLock);
     return sharedSample;
 }
 
@@ -314,12 +342,14 @@ std::shared_ptr<const BoomulatorDSP::SampleData> BoomulatorAudioProcessor::getLo
 void BoomulatorAudioProcessor::prepareToPlay (double sampleRate, int /*samplesPerBlock*/)
 {
     synth.prepare (sampleRate);
-    lastAudioSampleGen = 0;
 }
 
 void BoomulatorAudioProcessor::releaseResources()
 {
     synth.reset();
+    // All voices stopped -> allow any retired samples to be reclaimed safely on message thread
+    const uint32_t curGen = publishedSampleGen.load (std::memory_order_acquire);
+    audioMinActiveSampleGen.store (curGen + 1u, std::memory_order_release);
 }
 
 #ifndef JucePlugin_PreferredChannelConfigurations
@@ -345,17 +375,9 @@ void BoomulatorAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
     if (numSamples <= 0 || numChannels <= 0)
         return;
 
-    // Pick up newly loaded sample on generation bump without blocking
-    const uint32_t currentGen = sampleGeneration.load (std::memory_order_acquire);
-    if (currentGen != lastAudioSampleGen)
-    {
-        if (sampleLock.tryEnter())
-        {
-            audioThreadSample = sharedSample;
-            lastAudioSampleGen = currentGen;
-            sampleLock.exit();
-        }
-    }
+    // Lock-free, allocation-free sample pointer read (zero locks, zero refcounting, zero audio-thread free!)
+    const auto* activeSamplePtr = publishedSamplePtr.load (std::memory_order_acquire);
+    const uint32_t curSampleGen = publishedSampleGen.load (std::memory_order_acquire);
 
     const auto params = readCurrentParams();
 
@@ -365,77 +387,74 @@ void BoomulatorAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
         synth.trigger (manualTriggerNote.load (std::memory_order_relaxed),
                        manualTriggerVel.load (std::memory_order_relaxed),
                        params,
-                       audioThreadSample);
+                       activeSamplePtr);
     }
 
     float* outL = buffer.getWritePointer (0);
     float* outR = numChannels > 1 ? buffer.getWritePointer (1) : nullptr;
 
-    auto midiIt = midiMessages.cbegin();
-    const auto midiEnd = midiMessages.cend();
-
     const bool singleNoteMode = pMidiNoteMode->load (std::memory_order_relaxed) >= 0.5f;
     const int  triggerNote    = juce::roundToInt (pMidiTriggerNote->load (std::memory_order_relaxed));
     const int  channelFilter  = juce::roundToInt (pMidiChannel->load (std::memory_order_relaxed));
 
-    for (int i = 0; i < numSamples; ++i)
+    // Process block in sample-accurate segments split around incoming MIDI Note-On events
+    int samplePos = 0;
+
+    for (const auto metadata : midiMessages)
     {
-        // Process all MIDI events occurring at sample index i
-        while (midiIt != midiEnd && (*midiIt).samplePosition <= i)
+        const auto msg = metadata.getMessage();
+        if (! msg.isNoteOn())
+            continue;
+
+        const int eventPos = juce::jlimit (0, numSamples - 1, metadata.samplePosition);
+
+        if (eventPos > samplePos)
         {
-            const auto msg = (*midiIt).getMessage();
-            if (msg.isNoteOn())
-            {
-                const int   note = msg.getNoteNumber();
-                const int   chan = msg.getChannel();
-                const float vel  = msg.getFloatVelocity();
-
-                bool shouldTrigger = false;
-
-                if (midiLearnActive.exchange (false, std::memory_order_acq_rel))
-                {
-                    midiLearnedNote.store (note, std::memory_order_release);
-                    shouldTrigger = true;
-                }
-                else
-                {
-                    const bool chanOk = (channelFilter == 0 || chan == channelFilter);
-                    const bool noteOk = (! singleNoteMode || note == triggerNote);
-                    shouldTrigger = chanOk && noteOk;
-                }
-
-                if (shouldTrigger)
-                    synth.trigger (note, vel, params, audioThreadSample);
-
-                lastMidiNote.store (note, std::memory_order_relaxed);
-                lastMidiVelocity.store (juce::jlimit (0, 127, static_cast<int> (msg.getVelocity())), std::memory_order_relaxed);
-                lastMidiChannel.store (chan, std::memory_order_relaxed);
-                lastMidiTriggered.store (shouldTrigger, std::memory_order_relaxed);
-                midiActivitySeq.fetch_add (1, std::memory_order_release);
-            }
-            ++midiIt;
+            const int segLen = eventPos - samplePos;
+            synth.processBlock (params, outL + samplePos, outR != nullptr ? (outR + samplePos) : nullptr, segLen);
+            samplePos = eventPos;
         }
 
-        float sL = 0.0f;
-        float sR = 0.0f;
-        synth.processSample (params, sL, sR);
+        const int   note = msg.getNoteNumber();
+        const int   chan = msg.getChannel();
+        const float vel  = msg.getFloatVelocity();
 
-        if (outR != nullptr)
+        bool shouldTrigger = false;
+
+        if (midiLearnActive.exchange (false, std::memory_order_acq_rel))
         {
-            outL[i] = sL;
-            outR[i] = sR;
+            midiLearnedNote.store (note, std::memory_order_release);
+            shouldTrigger = true;
         }
         else
         {
-            outL[i] = 0.5f * (sL + sR);
+            const bool chanOk = (channelFilter == 0 || chan == channelFilter);
+            const bool noteOk = (! singleNoteMode || note == triggerNote);
+            shouldTrigger = chanOk && noteOk;
         }
+
+        if (shouldTrigger)
+            synth.trigger (note, vel, params, activeSamplePtr);
+
+        lastMidiNote.store (note, std::memory_order_relaxed);
+        lastMidiVelocity.store (juce::jlimit (0, 127, static_cast<int> (msg.getVelocity())), std::memory_order_relaxed);
+        lastMidiChannel.store (chan, std::memory_order_relaxed);
+        lastMidiTriggered.store (shouldTrigger, std::memory_order_relaxed);
+        midiActivitySeq.fetch_add (1, std::memory_order_release);
     }
 
-    // Clear extra channels if host ever provides > 2
-    for (int ch = 2; ch < numChannels; ++ch)
-        buffer.clear (ch, 0, numSamples);
+    if (samplePos < numSamples)
+    {
+        const int remLen = numSamples - samplePos;
+        synth.processBlock (params, outL + samplePos, outR != nullptr ? (outR + samplePos) : nullptr, remLen);
+    }
 
-    synth.flushMetersToAtomics();
+    // Publish oldest sample generation still in use by any active voice so message thread can safely free older ones
+    const uint32_t oldestActiveGen = synth.getOldestActiveSampleGen();
+    audioMinActiveSampleGen.store (oldestActiveGen != 0u ? oldestActiveGen : (curSampleGen + 1u),
+                                   std::memory_order_release);
+
+    synth.flushMetersToAtomics (numSamples);
 }
 
 //==============================================================================
@@ -461,7 +480,7 @@ void BoomulatorAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
     root.setProperty ("presetIndex", presetManager.getCurrentPresetIndex(), nullptr);
 
     {
-        const juce::SpinLock::ScopedLockType lock (sampleLock);
+        const juce::ScopedLock lock (sampleUiLock);
         if (sharedSample != nullptr)
             root.setProperty ("samplePath", sharedSample->filePath, nullptr);
     }

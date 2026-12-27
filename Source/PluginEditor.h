@@ -172,6 +172,16 @@ private:
     uint32_t     lastMidiMonitorSeq = 0;
     int          midiLedHoldFrames  = 0;
 
+    // UI change-tracking caches (avoid unnecessary 30 Hz repaints when idle)
+    float    lastPitchEndForText = -1.0f;
+    bool     lastSnapForText     = false;
+    bool     lastSingleNoteAlpha = false;
+    bool     hasInitUiCache      = false;
+    bool     lastMidiTabKeytrack = false;
+    bool     lastMidiTabSingle   = false;
+    uint32_t lastSignalTabHash   = 0;
+    int      reapTickCounter     = 0;
+
     // APVTS attachments for ComboBoxes & ToggleButtons
     using ComboAttachment  = juce::AudioProcessorValueTreeState::ComboBoxAttachment;
     using ButtonAttachment = juce::AudioProcessorValueTreeState::ButtonAttachment;

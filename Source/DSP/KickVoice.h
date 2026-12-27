@@ -2,16 +2,17 @@
   ==============================================================================
 
     Boomulator - DSP/KickVoice.h
-    Single kick drum voice:
+    Single kick drum voice (block-optimized & real-time safe):
       - Sine body oscillator + optional PolyBLEP Tri/Saw harmonic oscillator
       - Pitch envelope (start, end, decay, exp/lin/log curve) + Snap-to-Note & Keytrack
       - Amp envelope (attack, hold, decay, curve)
       - Transient / Click generator (Noise / Sine Ping / Hybrid) with timing offset
-      - Dedicated phase-locked Sub oscillator with independent decay
-      - Optional stereo Sample Layer (pitch-shifted with decay envelope)
-      - Body Lowpass (with resonance & filter envelope) + Sub Highpass
-      - Multi-mode 2x-oversampled Saturation + Post-Sat Lowpass
+      - Dedicated phase-locked Tail/Sub oscillator with independent decay
+      - Optional stereo Sample Layer (lock-free raw pointer, pitch-shifted)
+      - Body Lowpass (with resonance & control-rate filter envelope) + Sub Highpass
+      - Multi-mode 2x-oversampled Saturation (mono fast-path) + Post-Sat Lowpass
       - Velocity sensitivity + subtle per-trigger humanization
+      - Smooth parameter interpolation & resonant filter tail-settle (zero clicks)
 
   ==============================================================================
 */
@@ -21,7 +22,7 @@
 #include "../Parameters.h"
 #include "Filters.h"
 #include "Saturator.h"
-#include <memory>
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 
@@ -33,6 +34,7 @@ namespace BoomulatorDSP
         double sampleRate = 44100.0;
         juce::String name;
         juce::String filePath;
+        uint32_t generation = 0;
     };
 
     struct KickParams
@@ -105,6 +107,11 @@ namespace BoomulatorDSP
         {
             sampleRate = std::max (8000.0, sr);
             invSampleRate = 1.0f / static_cast<float> (sampleRate);
+            msPerSample = invSampleRate * 1000.0f;
+            chokeStep = invSampleRate / 0.004f; // smooth 4 ms choke fadeout
+            invSmoothSamples = invSampleRate / 0.006f; // ~6 ms anti-zipper smoothing
+            maxTailSamples = static_cast<int> (sampleRate * 0.25);
+            tailFadeSamples = std::max (32, static_cast<int> (sampleRate * 0.004));
 
             bodyLp.prepare (sampleRate);
             bodyHp.prepare (sampleRate);
@@ -120,11 +127,20 @@ namespace BoomulatorDSP
             choking = false;
             chokeGain = 1.0f;
             ageSamples = 0;
+            tailSamples = 0;
+            silentRun = 0;
             bodyPhase = 0.0;
             subPhase = 0.0;
             clickPhase = 0.0;
             sampleReadPos = 0.0;
             sampleActive = false;
+            voiceHasStereoSample = false;
+            voiceUsesStereoPreSat = false;
+            currentSample = nullptr;
+            currentSampleGen = 0;
+            lastSamplePitchSt = -999.0f;
+            lastSampleRate = -1.0;
+            cachedSampleRateRatio = 1.0;
             bodyLp.reset();
             bodyHp.reset();
             clickLp.reset();
@@ -133,12 +149,14 @@ namespace BoomulatorDSP
         }
 
         void trigger (int midiNote, float vel, const KickParams& p,
-                      std::shared_ptr<const SampleData> sample, uint32_t seed) noexcept
+                      const SampleData* sample, uint32_t seed) noexcept
         {
             active = true;
             choking = false;
             chokeGain = 1.0f;
             ageSamples = 0;
+            tailSamples = 0;
+            silentRun = 0;
             velocity = std::clamp (vel, 0.01f, 1.0f);
             rngState = seed ^ 0x9E3779B9u;
             if (rngState == 0)
@@ -175,6 +193,16 @@ namespace BoomulatorDSP
             trigLevelGain = (1.0f - p.velToLevel) + p.velToLevel * velocity;
             trigClickGain = ((1.0f - p.velToClick) + p.velToClick * velocity) * varClickGain;
 
+            // Snap smoothed parameters immediately on fresh trigger
+            sDrive      = p.drive;
+            sDriveMix   = p.driveMix;
+            sSubLevel   = p.subLevel;
+            sOsc2Mix    = p.osc2Mix;
+            sLpCutoff   = p.lpCutoff;
+            sLpReso     = p.lpReso;
+            sHpCutoff   = p.hpCutoff;
+            sSatLowpass = p.satLowpass;
+
             // Phase reset for consistent punch on rapid hits
             if (p.phaseReset)
             {
@@ -194,19 +222,28 @@ namespace BoomulatorDSP
             clickHp.setParameters (std::clamp (p.clickFreq * 0.35f * varClickTone, 120.0f, 4000.0f), 0.7071f);
             clickLp.setParameters (std::clamp (p.clickFilter * varClickTone, 300.0f, 18000.0f), 0.85f);
 
-            // Sample layer setup (apply Start offset)
-            currentSample = std::move (sample);
+            // Sample layer setup (non-owning raw pointer, real-time safe)
+            currentSample = sample;
+            currentSampleGen = (sample != nullptr) ? sample->generation : 0u;
             if (currentSample != nullptr && currentSample->buffer.getNumSamples() > 1)
             {
                 const int totalFrames = currentSample->buffer.getNumSamples();
                 sampleReadPos = std::clamp (static_cast<double> (p.sampleStart), 0.0, 0.95)
                               * static_cast<double> (totalFrames - 1);
                 sampleActive = true;
+                voiceHasStereoSample = (currentSample->buffer.getNumChannels() > 1);
+                voiceUsesStereoPreSat = voiceHasStereoSample && p.samplePreSat;
+                lastSamplePitchSt = p.samplePitchSt;
+                lastSampleRate = currentSample->sampleRate;
+                cachedSampleRateRatio = (currentSample->sampleRate / sampleRate)
+                                      * std::pow (2.0, static_cast<double> (p.samplePitchSt) / 12.0);
             }
             else
             {
                 sampleReadPos = 0.0;
                 sampleActive = false;
+                voiceHasStereoSample = false;
+                voiceUsesStereoPreSat = false;
             }
         }
 
@@ -216,289 +253,476 @@ namespace BoomulatorDSP
                 choking = true;
         }
 
-        bool isActive() const noexcept { return active; }
+        bool  isActive() const noexcept     { return active; }
+        bool  isChoking() const noexcept    { return choking; }
+        float getChokeGain() const noexcept { return chokeGain; }
+        int   getAgeSamples() const noexcept { return ageSamples; }
 
-        inline void renderSample (const KickParams& p, float& outL, float& outR) noexcept
+        /** Returns the sample generation actively being read by this voice (0 if none). */
+        uint32_t getActiveSampleGen() const noexcept
         {
-            if (! active)
-            {
-                outL = 0.0f;
-                outR = 0.0f;
+            return (active && sampleActive && currentSample != nullptr) ? currentSampleGen : 0u;
+        }
+
+        /** Renders and accumulates a small sub-block (typically <= 32 samples) into outL/outR. */
+        void renderBlock (const KickParams& p, float* outL, float* outR, int numSamples, bool& anyStereoOut) noexcept
+        {
+            if (! active || numSamples <= 0)
                 return;
-            }
 
-            const float tMs = static_cast<float> (ageSamples) * invSampleRate * 1000.0f;
+            const float blockAlpha = std::min (1.0f, static_cast<float> (numSamples) * invSmoothSamples);
+            const float invN = 1.0f / static_cast<float> (numSamples);
 
-            // Timing offset: if clickPosMs > 0, the body starts after clickPosMs so the click leads cleanly
-            const float bodyTimeMs = tMs - p.clickPosMs;
+            // Smooth continuous parameters across the sub-block to eliminate zipper noise
+            const float prevDrive    = sDrive;
+            const float prevDriveMix = sDriveMix;
+            const float prevSubLevel = sSubLevel;
+            const float prevOsc2Mix  = sOsc2Mix;
 
-            // -----------------------------------------------------------------
-            // 1. Body & Osc 2 + Pitch Envelope + Amp Envelope
-            // -----------------------------------------------------------------
-            float bodySample = 0.0f;
-            float subSample  = 0.0f;
-            bool  bodyAlive  = false;
-            bool  subAlive   = false;
+            sDrive      += (p.drive      - sDrive)      * blockAlpha;
+            sDriveMix   += (p.driveMix   - sDriveMix)   * blockAlpha;
+            sSubLevel   += (p.subLevel   - sSubLevel)   * blockAlpha;
+            sOsc2Mix    += (p.osc2Mix    - sOsc2Mix)    * blockAlpha;
+            sLpCutoff   += (p.lpCutoff   - sLpCutoff)   * blockAlpha;
+            sLpReso     += (p.lpReso     - sLpReso)     * blockAlpha;
+            sHpCutoff   += (p.hpCutoff   - sHpCutoff)   * blockAlpha;
+            sSatLowpass += (p.satLowpass - sSatLowpass) * blockAlpha;
 
-            const float ampAttack = std::max (0.0f, p.ampAttackMs);
+            const float dDrive    = (sDrive    - prevDrive)    * invN;
+            const float dDriveMix = (sDriveMix - prevDriveMix) * invN;
+            const float dSubLevel = (sSubLevel - prevSubLevel) * invN;
+            const float dOsc2Mix  = (sOsc2Mix  - prevOsc2Mix)  * invN;
+
+            float curDrive    = prevDrive;
+            float curDriveMix = prevDriveMix;
+            float curSubLevel = prevSubLevel;
+            float curOsc2Mix  = prevOsc2Mix;
+
+            // Control-rate filter setup (cached inside SvFilter; zero std::tan when static)
+            bodyHp.setParameters (sHpCutoff, 0.7071f);
+            saturator.setPostLowpass (sSatLowpass);
+            const auto satMode = static_cast<Saturator::Mode> (std::clamp (p.driveType, 0, 3));
+            const float lpQ = 0.7071f + sLpReso * sLpReso * 7.5f;
+
+            const float tMsStart    = static_cast<float> (ageSamples) * msPerSample;
+            const float tMsEnd      = tMsStart + static_cast<float> (numSamples) * msPerSample;
+            const float bodyTStart  = tMsStart - p.clickPosMs;
+            const float bodyTEnd    = tMsEnd   - p.clickPosMs;
+
+            // Enforce tiny 0.2 ms ramp when free-phase + 0 ms attack to prevent start step clicks
+            const float rawAttack = std::max (0.0f, p.ampAttackMs);
+            const float ampAttack = (! p.phaseReset && rawAttack < 0.2f) ? 0.2f : rawAttack;
             const float ampHold   = std::max (0.0f, p.ampHoldMs);
             const float ampDecay  = std::max (5.0f, p.ampDecayMs * varDecayScale);
             const float subDecay  = std::max (10.0f, p.subDecayMs * varDecayScale);
+            const float pitchDec  = std::max (1.0f, p.pitchDecayMs);
+            const float subAtt    = std::max (1.5f, ampAttack);
 
-            if (bodyTimeMs >= 0.0f)
-            {
-                // Pitch envelope
-                const float pitchNormT = std::clamp (bodyTimeMs / std::max (1.0f, p.pitchDecayMs), 0.0f, 1.0f);
-                const float pitchEnv   = BoomulatorParams::evalDecayCurve (pitchNormT, p.pitchCurve);
-                const float bodyFreq   = trigPitchEnd + (trigPitchStart - trigPitchEnd) * pitchEnv;
+            const float fEnvDec = std::max (5.0f, p.filterEnvMs);
+            const bool  filterEnvActive = (std::abs (p.filterEnvAmt) > 0.005f)
+                                       && (bodyTEnd >= 0.0f)
+                                       && (bodyTStart < fEnvDec);
+            if (! filterEnvActive)
+                bodyLp.setParameters (sLpCutoff, lpQ);
 
-                // Body Amp envelope
-                float ampEnv = 0.0f;
-                if (bodyTimeMs < ampAttack && ampAttack > 0.01f)
-                {
-                    ampEnv = bodyTimeMs / ampAttack;
-                    bodyAlive = true;
-                }
-                else if (bodyTimeMs < ampAttack + ampHold)
-                {
-                    ampEnv = 1.0f;
-                    bodyAlive = true;
-                }
-                else
-                {
-                    const float decTime = bodyTimeMs - (ampAttack + ampHold);
-                    if (decTime < ampDecay)
-                    {
-                        ampEnv = BoomulatorParams::evalDecayCurve (decTime / ampDecay, p.ampCurve);
-                        bodyAlive = (ampEnv > 1.0e-5f);
-                    }
-                }
+            // Prepare incremental zero-exp-per-sample decay steppers ONLY for currently active curves
+            const bool needPitchStep = (bodyTEnd >= 0.0f && bodyTStart < pitchDec);
+            BoomulatorParams::DecayCurveStepper pitchStepper;
+            if (needPitchStep)
+                pitchStepper.prepare (bodyTStart / pitchDec, msPerSample / pitchDec, p.pitchCurve);
 
-                // Oscillator 1 (Sine) + Oscillator 2 (Triangle / PolyBLEP Saw)
-                const double phaseInc = static_cast<double> (bodyFreq) * static_cast<double> (invSampleRate);
-                const float sineVal = std::sin (static_cast<float> (bodyPhase) * kTwoPi);
+            const float ampDecStartMs = ampAttack + ampHold;
+            const bool needAmpStep = (bodyTEnd >= ampDecStartMs && bodyTStart < ampDecStartMs + ampDecay);
+            BoomulatorParams::DecayCurveStepper ampStepper;
+            if (needAmpStep)
+                ampStepper.prepare ((bodyTStart - ampDecStartMs) / ampDecay, msPerSample / ampDecay, p.ampCurve);
 
-                float osc2Val = 0.0f;
-                if (p.osc2Mix > 0.001f)
-                {
-                    const float ph = static_cast<float> (bodyPhase); // [0, 1)
-                    if (p.osc2Shape == 0)
-                    {
-                        // Triangle wave phase-aligned to Sine peak/zero crossing
-                        const float shifted = ph + 0.25f - std::floor (ph + 0.25f);
-                        osc2Val = 4.0f * std::abs (shifted - 0.5f) - 1.0f;
-                    }
-                    else
-                    {
-                        // Bandlimited PolyBLEP Sawtooth
-                        const float dt = static_cast<float> (phaseInc);
-                        osc2Val = 2.0f * ph - 1.0f - polyBlep (ph, dt);
-                    }
-                }
+            const bool subEnabled = (curSubLevel > 0.001f || sSubLevel > 0.001f);
+            const bool needSubStep = subEnabled && (bodyTEnd >= subAtt && bodyTStart < subAtt + subDecay);
+            BoomulatorParams::DecayCurveStepper subStepper;
+            if (needSubStep)
+                subStepper.prepare ((bodyTStart - subAtt) / subDecay, msPerSample / subDecay, -0.55f);
 
-                bodyPhase += phaseInc;
-                if (bodyPhase >= 1.0)
-                    bodyPhase -= std::floor (bodyPhase);
+            const float clickDec = std::max (0.5f, p.clickDecayMs);
+            const bool needClick = (p.clickLevel > 0.001f && tMsStart < p.clickDecayMs);
+            BoomulatorParams::DecayCurveStepper clickStepper;
+            if (needClick)
+                clickStepper.prepare (tMsStart / clickDec, msPerSample / clickDec, -0.78f);
 
-                const float mixedOsc = sineVal * (1.0f - p.osc2Mix * 0.45f) + osc2Val * p.osc2Mix * 0.65f;
-                bodySample = mixedOsc * ampEnv;
-
-                // -------------------------------------------------------------
-                // 2. Body Filter (LP with resonance & envelope + Sub HP)
-                // -------------------------------------------------------------
-                float lpFreq = p.lpCutoff;
-                if (std::abs (p.filterEnvAmt) > 0.005f)
-                {
-                    const float fT = std::clamp (bodyTimeMs / std::max (5.0f, p.filterEnvMs), 0.0f, 1.0f);
-                    const float fEnv = BoomulatorParams::evalDecayCurve (fT, -0.6f);
-                    const float octaves = p.filterEnvAmt * 5.0f * fEnv;
-                    lpFreq = std::clamp (lpFreq * std::pow (2.0f, octaves), 40.0f, 20000.0f);
-                }
-
-                const float lpQ = 0.7071f + p.lpReso * p.lpReso * 7.5f;
-                bodyLp.setParameters (lpFreq, lpQ);
-                bodyHp.setParameters (p.hpCutoff, 0.7071f);
-
-                bodySample = bodyLp.process (bodySample, SvFilter::Mode::Lowpass);
-                bodySample = bodyHp.process (bodySample, SvFilter::Mode::Highpass);
-
-                // -------------------------------------------------------------
-                // 3. Dedicated Sub Oscillator (pure phase-locked sine, independent decay)
-                // -------------------------------------------------------------
-                if (p.subLevel > 0.001f)
-                {
-                    float subEnv = 0.0f;
-                    const float subAtt = std::max (1.5f, ampAttack); // smooth sub onset prevents sub click
-                    if (bodyTimeMs < subAtt)
-                    {
-                        subEnv = bodyTimeMs / subAtt;
-                        subAlive = true;
-                    }
-                    else
-                    {
-                        const float sDecT = bodyTimeMs - subAtt;
-                        if (sDecT < subDecay)
-                        {
-                            subEnv = BoomulatorParams::evalDecayCurve (sDecT / subDecay, -0.55f);
-                            subAlive = (subEnv > 1.0e-5f);
-                        }
-                    }
-
-                    // Sub gently follows lower portion of pitch sweep for tight phase lock
-                    const float subFreq = trigPitchEnd + (trigPitchStart - trigPitchEnd) * pitchEnv * 0.18f;
-                    subSample = std::sin (static_cast<float> (subPhase) * kTwoPi) * subEnv * p.subLevel * 0.85f;
-
-                    subPhase += static_cast<double> (subFreq) * static_cast<double> (invSampleRate);
-                    if (subPhase >= 1.0)
-                        subPhase -= std::floor (subPhase);
-                }
-            }
-            else
-            {
-                // Still inside click pre-delay window -> body will start soon
-                bodyAlive = true;
-            }
-
-            // -----------------------------------------------------------------
-            // 4. Transient / Click Generator
-            // -----------------------------------------------------------------
-            float clickSample = 0.0f;
-            bool clickAlive = false;
-
-            if (p.clickLevel > 0.001f && tMs < p.clickDecayMs)
-            {
-                const float cT = tMs / std::max (0.5f, p.clickDecayMs);
-                const float clickEnv = BoomulatorParams::evalDecayCurve (cT, -0.78f);
-                clickAlive = (clickEnv > 1.0e-5f);
-
-                float rawClick = 0.0f;
-                const float noise = nextBipolarRand();
-
-                // High-frequency Sine Ping with rapid downward chirp
-                const float pingFreq = p.clickFreq * varClickTone * (0.65f + 0.85f * clickEnv);
-                const float ping = std::sin (static_cast<float> (clickPhase) * kTwoPi);
-                clickPhase += static_cast<double> (pingFreq) * static_cast<double> (invSampleRate);
-                if (clickPhase >= 1.0)
-                    clickPhase -= std::floor (clickPhase);
-
-                if (p.clickType == 0)
-                    rawClick = noise;
-                else if (p.clickType == 1)
-                    rawClick = ping;
-                else
-                    rawClick = 0.55f * noise + 0.65f * ping;
-
-                // Filter click (HP removes mud, LP tames harshness)
-                rawClick = clickHp.process (rawClick, SvFilter::Mode::Highpass);
-                rawClick = clickLp.process (rawClick, SvFilter::Mode::Lowpass);
-                clickSample = rawClick * clickEnv * p.clickLevel * trigClickGain * 0.9f;
-            }
-
-            // -----------------------------------------------------------------
-            // 5. Optional Sample Layer (stereo-capable)
-            // -----------------------------------------------------------------
-            float sampL = 0.0f;
-            float sampR = 0.0f;
-
-            if (sampleActive && currentSample != nullptr && p.sampleLevel > 0.001f)
+            const bool needSample = sampleActive && (currentSample != nullptr) && (p.sampleLevel > 0.001f);
+            BoomulatorParams::DecayCurveStepper sampleStepper;
+            const float* smpCh0 = nullptr;
+            const float* smpCh1 = nullptr;
+            int smpNumFrames = 0;
+            if (needSample)
             {
                 const auto& buf = currentSample->buffer;
-                const int numFrames = buf.getNumSamples();
-                const int idx0 = static_cast<int> (sampleReadPos);
-                const float maxTimeMs = std::min (p.sampleLengthMs, p.sampleDecayMs);
+                smpNumFrames = buf.getNumSamples();
+                smpCh0 = buf.getReadPointer (0);
+                smpCh1 = buf.getNumChannels() > 1 ? buf.getReadPointer (1) : smpCh0;
 
-                if (idx0 >= 0 && idx0 < numFrames - 1 && tMs < maxTimeMs)
+                const float smpDec = std::max (5.0f, p.sampleDecayMs);
+                sampleStepper.prepare (tMsStart / smpDec, msPerSample / smpDec, -0.35f);
+
+                if (std::abs (p.samplePitchSt - lastSamplePitchSt) > 1.0e-4f
+                    || std::abs (currentSample->sampleRate - lastSampleRate) > 0.5)
                 {
-                    const float frac = static_cast<float> (sampleReadPos - static_cast<double> (idx0));
-                    float sEnv = BoomulatorParams::evalDecayCurve (tMs / std::max (5.0f, p.sampleDecayMs), -0.35f);
+                    lastSamplePitchSt = p.samplePitchSt;
+                    lastSampleRate = currentSample->sampleRate;
+                    cachedSampleRateRatio = (currentSample->sampleRate / sampleRate)
+                                          * std::pow (2.0, static_cast<double> (p.samplePitchSt) / 12.0);
+                }
 
-                    // Smooth micro fade-in (0.5 ms when start > 0) and fade-out (3 ms at length end) to prevent clicks
-                    if (p.sampleStart > 0.001f && tMs < 0.5f)
-                        sEnv *= (tMs / 0.5f);
+                if (voiceHasStereoSample)
+                {
+                    anyStereoOut = true;
+                    if (p.samplePreSat)
+                        voiceUsesStereoPreSat = true;
+                }
+            }
+            else if (voiceUsesStereoPreSat)
+            {
+                // Keep stereo output flag alive while stereo pre-sat filter tail decays
+                anyStereoOut = true;
+            }
 
-                    const float remainingLenMs = p.sampleLengthMs - tMs;
-                    if (remainingLenMs < 3.0f)
-                        sEnv *= std::clamp (remainingLenMs / 3.0f, 0.0f, 1.0f);
+            const bool doStereoSat = voiceUsesStereoPreSat;
+            const float pitchDelta = trigPitchStart - trigPitchEnd;
+            const float invAmpAttack = (ampAttack > 0.01f) ? (1.0f / ampAttack) : 0.0f;
+            const float invSubAtt = 1.0f / subAtt;
+            const float sampleMaxTimeMs = std::min (p.sampleLengthMs, p.sampleDecayMs);
+            const bool  hasSampleStartFade = (p.sampleStart > 0.001f);
+            const float clickPingBase = p.clickFreq * varClickTone;
+            const float clickOutScale = p.clickLevel * trigClickGain * 0.9f;
 
-                    const float* ch0 = buf.getReadPointer (0);
-                    const float* ch1 = buf.getNumChannels() > 1 ? buf.getReadPointer (1) : ch0;
+            for (int i = 0; i < numSamples; ++i)
+            {
+                curDrive    += dDrive;
+                curDriveMix += dDriveMix;
+                curSubLevel += dSubLevel;
+                curOsc2Mix  += dOsc2Mix;
 
-                    sampL = (ch0[idx0] + (ch0[idx0 + 1] - ch0[idx0]) * frac) * sEnv * p.sampleLevel;
-                    sampR = (ch1[idx0] + (ch1[idx0 + 1] - ch1[idx0]) * frac) * sEnv * p.sampleLevel;
+                const float tMs = tMsStart + static_cast<float> (i) * msPerSample;
+                const float bodyTimeMs = tMs - p.clickPosMs;
 
-                    const double pitchRatio = std::pow (2.0, static_cast<double> (p.samplePitchSt) / 12.0);
-                    const double rateRatio  = (currentSample->sampleRate / sampleRate) * pitchRatio;
-                    sampleReadPos += rateRatio;
+                // -------------------------------------------------------------
+                // 1. Body & Osc 2 + Pitch Envelope + Amp Envelope
+                // -------------------------------------------------------------
+                float bodySample = 0.0f;
+                float subSample  = 0.0f;
+                bool  bodyAlive  = false;
+                bool  subAlive   = false;
+
+                if (bodyTimeMs >= 0.0f)
+                {
+                    const float pitchEnv = needPitchStep ? pitchStepper.next() : 0.0f;
+                    const float bodyFreq = trigPitchEnd + pitchDelta * pitchEnv;
+
+                    float ampEnv = 0.0f;
+                    if (bodyTimeMs < ampAttack && ampAttack > 0.01f)
+                    {
+                        ampEnv = bodyTimeMs * invAmpAttack;
+                        bodyAlive = true;
+                        if (needAmpStep) (void) ampStepper.next();
+                    }
+                    else if (bodyTimeMs < ampDecStartMs)
+                    {
+                        ampEnv = 1.0f;
+                        bodyAlive = true;
+                        if (needAmpStep) (void) ampStepper.next();
+                    }
+                    else if (needAmpStep)
+                    {
+                        ampEnv = ampStepper.next();
+                        bodyAlive = (ampEnv > 1.0e-5f);
+                    }
+
+                    if (bodyAlive)
+                    {
+                        const double phaseInc = static_cast<double> (bodyFreq) * static_cast<double> (invSampleRate);
+                        const float ph = static_cast<float> (bodyPhase);
+                        const float sineVal = fastSinTurns (ph);
+
+                        float mixedOsc = sineVal;
+                        if (curOsc2Mix > 0.001f)
+                        {
+                            float osc2Val = 0.0f;
+                            if (p.osc2Shape == 0)
+                            {
+                                float shifted = ph + 0.25f;
+                                if (shifted >= 1.0f) shifted -= 1.0f;
+                                osc2Val = 4.0f * std::abs (shifted - 0.5f) - 1.0f;
+                            }
+                            else
+                            {
+                                const float dt = static_cast<float> (phaseInc);
+                                osc2Val = 2.0f * ph - 1.0f - polyBlep (ph, dt);
+                            }
+                            mixedOsc = sineVal * (1.0f - curOsc2Mix * 0.45f) + osc2Val * curOsc2Mix * 0.65f;
+                        }
+
+                        bodyPhase += phaseInc;
+                        if (bodyPhase >= 1.0)
+                        {
+                            bodyPhase -= 1.0;
+                            if (bodyPhase >= 1.0)
+                                bodyPhase -= std::floor (bodyPhase);
+                        }
+
+                        bodySample = mixedOsc * ampEnv;
+                    }
+
+                    // ---------------------------------------------------------
+                    // 2. Body Filter (control-rate LP envelope every 16 samples + HP)
+                    // ---------------------------------------------------------
+                    if (filterEnvActive && (i & 15) == 0)
+                    {
+                        const float fT = std::clamp (bodyTimeMs / fEnvDec, 0.0f, 1.0f);
+                        const float fEnv = BoomulatorParams::evalDecayCurve (fT, -0.6f);
+                        const float octaves = p.filterEnvAmt * 5.0f * fEnv;
+                        const float lpFreq = std::clamp (sLpCutoff * std::exp2 (octaves), 40.0f, 20000.0f);
+                        bodyLp.setParameters (lpFreq, lpQ);
+                    }
+
+                    bodySample = bodyLp.process (bodySample, SvFilter::Mode::Lowpass);
+                    bodySample = bodyHp.process (bodySample, SvFilter::Mode::Highpass);
+
+                    // ---------------------------------------------------------
+                    // 3. Dedicated Tail / Sub Oscillator (phase-locked clean sine)
+                    // ---------------------------------------------------------
+                    if (subEnabled)
+                    {
+                        float subEnv = 0.0f;
+                        if (bodyTimeMs < subAtt)
+                        {
+                            subEnv = bodyTimeMs * invSubAtt;
+                            subAlive = true;
+                            if (needSubStep) (void) subStepper.next();
+                        }
+                        else if (needSubStep)
+                        {
+                            subEnv = subStepper.next();
+                            subAlive = (subEnv > 1.0e-5f);
+                        }
+
+                        if (subAlive)
+                        {
+                            const float subFreq = trigPitchEnd + pitchDelta * pitchEnv * 0.18f;
+                            subSample = fastSinTurns (static_cast<float> (subPhase)) * subEnv * curSubLevel * 0.85f;
+
+                            subPhase += static_cast<double> (subFreq) * static_cast<double> (invSampleRate);
+                            if (subPhase >= 1.0)
+                            {
+                                subPhase -= 1.0;
+                                if (subPhase >= 1.0)
+                                    subPhase -= std::floor (subPhase);
+                            }
+                        }
+                    }
                 }
                 else
                 {
-                    sampleActive = false;
+                    // Inside click pre-delay window -> body will start soon
+                    bodyAlive = true;
+                    if (needPitchStep) (void) pitchStepper.next();
+                    if (needAmpStep)   (void) ampStepper.next();
+                    if (needSubStep)   (void) subStepper.next();
                 }
-            }
 
-            // -----------------------------------------------------------------
-            // 6. Routing into Saturation & Mixing
-            // -----------------------------------------------------------------
-            float preSatL = bodySample;
-            float preSatR = bodySample;
+                // -------------------------------------------------------------
+                // 4. Transient / Click Generator
+                // -------------------------------------------------------------
+                float clickSample = 0.0f;
+                bool  clickAlive  = false;
 
-            if (p.clickPreSat)
-            {
-                preSatL += clickSample;
-                preSatR += clickSample;
-            }
-            if (p.samplePreSat)
-            {
-                preSatL += sampL;
-                preSatR += sampR;
-            }
-
-            saturator.setPostLowpass (p.satLowpass);
-            const auto satMode = static_cast<Saturator::Mode> (std::clamp (p.driveType, 0, 3));
-
-            float satL = saturator.processSample (preSatL, 0, satMode, p.drive, p.driveMix);
-            float satR = saturator.processSample (preSatR, 1, satMode, p.drive, p.driveMix);
-
-            // Add sub (kept clean & phase-coherent below saturation) and post-sat layers
-            float mixL = satL + subSample;
-            float mixR = satR + subSample;
-
-            if (! p.clickPreSat)
-            {
-                mixL += clickSample;
-                mixR += clickSample;
-            }
-            if (! p.samplePreSat)
-            {
-                mixL += sampL;
-                mixR += sampR;
-            }
-
-            // Apply velocity level scaling
-            mixL *= trigLevelGain;
-            mixR *= trigLevelGain;
-
-            // Fast micro-choke fadeout (3 ms) when stolen by a new hit
-            if (choking)
-            {
-                const float chokeStep = invSampleRate / 0.003f;
-                chokeGain -= chokeStep;
-                if (chokeGain <= 0.0f)
+                if (needClick && tMs < p.clickDecayMs)
                 {
-                    chokeGain = 0.0f;
-                    active = false;
+                    const float clickEnv = clickStepper.next();
+                    clickAlive = (clickEnv > 1.0e-5f);
+
+                    float rawClick = 0.0f;
+                    if (p.clickType == 0)
+                    {
+                        rawClick = nextBipolarRand();
+                    }
+                    else if (p.clickType == 1)
+                    {
+                        const float pingFreq = clickPingBase * (0.65f + 0.85f * clickEnv);
+                        rawClick = fastSinTurns (static_cast<float> (clickPhase));
+                        clickPhase += static_cast<double> (pingFreq) * static_cast<double> (invSampleRate);
+                        if (clickPhase >= 1.0)
+                        {
+                            clickPhase -= 1.0;
+                            if (clickPhase >= 1.0)
+                                clickPhase -= std::floor (clickPhase);
+                        }
+                    }
+                    else
+                    {
+                        const float noise = nextBipolarRand();
+                        const float pingFreq = clickPingBase * (0.65f + 0.85f * clickEnv);
+                        const float ping = fastSinTurns (static_cast<float> (clickPhase));
+                        clickPhase += static_cast<double> (pingFreq) * static_cast<double> (invSampleRate);
+                        if (clickPhase >= 1.0)
+                        {
+                            clickPhase -= 1.0;
+                            if (clickPhase >= 1.0)
+                                clickPhase -= std::floor (clickPhase);
+                        }
+                        rawClick = 0.55f * noise + 0.65f * ping;
+                    }
+
+                    rawClick = clickHp.process (rawClick, SvFilter::Mode::Highpass);
+                    rawClick = clickLp.process (rawClick, SvFilter::Mode::Lowpass);
+                    clickSample = rawClick * clickEnv * clickOutScale;
                 }
-                mixL *= chokeGain;
-                mixR *= chokeGain;
+                else if (needClick)
+                {
+                    (void) clickStepper.next();
+                }
+
+                // -------------------------------------------------------------
+                // 5. Optional Sample Layer (stereo-capable)
+                // -------------------------------------------------------------
+                float sampL = 0.0f;
+                float sampR = 0.0f;
+
+                if (sampleActive && needSample)
+                {
+                    const int idx0 = static_cast<int> (sampleReadPos);
+                    if (idx0 >= 0 && idx0 < smpNumFrames - 1 && tMs < sampleMaxTimeMs)
+                    {
+                        const float frac = static_cast<float> (sampleReadPos - static_cast<double> (idx0));
+                        float sEnv = sampleStepper.next();
+
+                        if (hasSampleStartFade && tMs < 0.5f)
+                            sEnv *= (tMs * 2.0f);
+
+                        const float remainingLenMs = p.sampleLengthMs - tMs;
+                        if (remainingLenMs < 3.0f)
+                            sEnv *= std::clamp (remainingLenMs * (1.0f / 3.0f), 0.0f, 1.0f);
+
+                        const float gain = sEnv * p.sampleLevel;
+                        sampL = (smpCh0[idx0] + (smpCh0[idx0 + 1] - smpCh0[idx0]) * frac) * gain;
+                        sampR = (smpCh1 == smpCh0)
+                            ? sampL
+                            : (smpCh1[idx0] + (smpCh1[idx0 + 1] - smpCh1[idx0]) * frac) * gain;
+
+                        sampleReadPos += cachedSampleRateRatio;
+                    }
+                    else
+                    {
+                        sampleActive = false;
+                    }
+                }
+
+                // -------------------------------------------------------------
+                // 6. Routing into Saturation (mono fast-path when possible) & Mix
+                // -------------------------------------------------------------
+                float preSatL = bodySample;
+                float preSatR = bodySample;
+
+                if (p.clickPreSat)
+                {
+                    preSatL += clickSample;
+                    preSatR += clickSample;
+                }
+                if (p.samplePreSat)
+                {
+                    preSatL += sampL;
+                    preSatR += sampR;
+                }
+
+                float satL = 0.0f;
+                float satR = 0.0f;
+                if (doStereoSat)
+                {
+                    satL = saturator.processSample (preSatL, 0, satMode, curDrive, curDriveMix);
+                    satR = saturator.processSample (preSatR, 1, satMode, curDrive, curDriveMix);
+                }
+                else
+                {
+                    satL = saturator.processMonoSample (preSatL, satMode, curDrive, curDriveMix);
+                    satR = satL;
+                }
+
+                float mixL = satL + subSample;
+                float mixR = satR + subSample;
+
+                if (! p.clickPreSat)
+                {
+                    mixL += clickSample;
+                    mixR += clickSample;
+                }
+                if (! p.samplePreSat)
+                {
+                    mixL += sampL;
+                    mixR += sampR;
+                }
+
+                mixL *= trigLevelGain;
+                mixR *= trigLevelGain;
+
+                // Fast micro-choke fadeout (4 ms) when stolen by a new hit
+                if (choking)
+                {
+                    chokeGain -= chokeStep;
+                    if (chokeGain <= 0.0f)
+                    {
+                        chokeGain = 0.0f;
+                        active = false;
+                        sampleActive = false;
+                        ++ageSamples;
+                        break;
+                    }
+                    mixL *= chokeGain;
+                    mixR *= chokeGain;
+                }
+
+                // Let resonant bodyLp / bodyHp / saturator filter tails decay cleanly below -120 dB
+                const bool envAlive = bodyAlive || subAlive || clickAlive || sampleActive;
+                if (! envAlive)
+                {
+                    ++tailSamples;
+                    if (std::abs (mixL) < 1.0e-6f && std::abs (mixR) < 1.0e-6f)
+                    {
+                        if (++silentRun >= 64)
+                        {
+                            active = false;
+                            ++ageSamples;
+                            break;
+                        }
+                    }
+                    else
+                    {
+                        silentRun = 0;
+                    }
+
+                    // Safety fade-out cap at 250 ms post-envelope so high-Q resonance never lingers indefinitely
+                    if (tailSamples > maxTailSamples)
+                    {
+                        const int over = tailSamples - maxTailSamples;
+                        if (over >= tailFadeSamples)
+                        {
+                            active = false;
+                            ++ageSamples;
+                            break;
+                        }
+                        const float fade = 1.0f - static_cast<float> (over) / static_cast<float> (tailFadeSamples);
+                        mixL *= fade;
+                        mixR *= fade;
+                    }
+                }
+                else
+                {
+                    tailSamples = 0;
+                    silentRun = 0;
+                }
+
+                outL[i] += mixL;
+                outR[i] += mixR;
+                ++ageSamples;
             }
-
-            outL = mixL;
-            outR = mixR;
-
-            ++ageSamples;
-
-            if (! bodyAlive && ! subAlive && ! clickAlive && ! sampleActive)
-                active = false;
         }
 
     private:
@@ -532,11 +756,18 @@ namespace BoomulatorDSP
 
         double sampleRate = 44100.0;
         float invSampleRate = 1.0f / 44100.0f;
+        float msPerSample = 1000.0f / 44100.0f;
+        float chokeStep = 1.0f / (0.004f * 44100.0f);
+        float invSmoothSamples = 1.0f / (0.006f * 44100.0f);
+        int   maxTailSamples = 11025;
+        int   tailFadeSamples = 176;
 
-        bool active = false;
-        bool choking = false;
+        bool  active = false;
+        bool  choking = false;
         float chokeGain = 1.0f;
-        int ageSamples = 0;
+        int   ageSamples = 0;
+        int   tailSamples = 0;
+        int   silentRun = 0;
 
         double bodyPhase = 0.0;
         double subPhase = 0.0;
@@ -553,6 +784,16 @@ namespace BoomulatorDSP
         float varClickGain  = 1.0f;
         float varClickTone  = 1.0f;
 
+        // Smoothed per-voice parameters (anti-zipper)
+        float sDrive      = 0.25f;
+        float sDriveMix   = 1.0f;
+        float sSubLevel   = 0.35f;
+        float sOsc2Mix    = 0.12f;
+        float sLpCutoff   = 18000.0f;
+        float sLpReso     = 0.05f;
+        float sHpCutoff   = 22.0f;
+        float sSatLowpass = 11000.0f;
+
         uint32_t rngState = 0x12345678u;
 
         SvFilter bodyLp;
@@ -561,8 +802,14 @@ namespace BoomulatorDSP
         SvFilter clickHp;
         Saturator saturator;
 
-        std::shared_ptr<const SampleData> currentSample;
+        const SampleData* currentSample = nullptr;
+        uint32_t currentSampleGen = 0;
         double sampleReadPos = 0.0;
-        bool sampleActive = false;
+        double cachedSampleRateRatio = 1.0;
+        double lastSampleRate = -1.0;
+        float  lastSamplePitchSt = -999.0f;
+        bool   sampleActive = false;
+        bool   voiceHasStereoSample = false;
+        bool   voiceUsesStereoPreSat = false;
     };
 }

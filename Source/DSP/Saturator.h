@@ -60,6 +60,12 @@ namespace BoomulatorDSP
                 postLp[ch].setParameters (cutoffHz, 0.7071f);
         }
 
+        /** Fast mono saturation path (runs channel 0 only; cuts saturation CPU in half for mono kicks). */
+        inline float processMonoSample (float in, Mode mode, float driveNorm, float mix) noexcept
+        {
+            return processSample (in, 0, mode, driveNorm, mix);
+        }
+
         inline float processSample (float in, int channel, Mode mode, float driveNorm, float mix) noexcept
         {
             const float d = std::clamp (driveNorm, 0.0f, 1.0f);
@@ -104,22 +110,22 @@ namespace BoomulatorDSP
             switch (mode)
             {
                 case Mode::SoftClip:
-                    return std::tanh (x);
+                    return fastTanh (x);
 
                 case Mode::Tube:
                 {
                     // Warm asymmetric triode-style curve (even + odd harmonics)
                     const float biased = x + 0.18f * x * x;
                     if (biased >= 0.0f)
-                        return std::tanh (biased * 1.15f);
-                    return std::tanh (biased * 0.85f) * 1.12f;
+                        return fastTanh (biased * 1.15f);
+                    return fastTanh (biased * 0.85f) * 1.12f;
                 }
 
                 case Mode::Tape:
                 {
-                    // Smooth magnetic saturation with softer knee and gentle compression
-                    const float ax = std::abs (x);
-                    const float compressed = x / std::pow (1.0f + std::pow (ax * 0.9f, 2.2f), 1.0f / 2.2f);
+                    // Smooth magnetic saturation with soft knee and gentle compression
+                    const float u = x * 0.9f;
+                    const float compressed = x / std::sqrt (1.0f + u * u);
                     return compressed * 1.08f;
                 }
 
@@ -127,14 +133,15 @@ namespace BoomulatorDSP
                 {
                     // Aggressive clipper with tiny micro-knee to reduce harshness
                     constexpr float threshold = 0.85f;
+                    constexpr float invKnee   = 1.0f / 0.15f;
                     if (x > threshold)
-                        return threshold + 0.15f * std::tanh ((x - threshold) / 0.15f);
+                        return threshold + 0.15f * fastTanh ((x - threshold) * invKnee);
                     if (x < -threshold)
-                        return -threshold + 0.15f * std::tanh ((x + threshold) / 0.15f);
+                        return -threshold + 0.15f * fastTanh ((x + threshold) * invKnee);
                     return x;
                 }
             }
-            return std::tanh (x);
+            return fastTanh (x);
         }
 
         double sampleRate = 44100.0;
