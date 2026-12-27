@@ -1,5 +1,12 @@
 # Boomulator
 
+![Boomulator User Interface](docs/screenshot.png)
+
+> [!NOTE]
+> **Beta Release:** Boomulator is currently in **beta** and has not yet been extensively tested across all DAWs and platforms. Feedback and bug reports are very welcome.
+
+---
+
 **Boomulator** is a cross-platform kick drum synthesizer audio plugin (**VST3**, **AU**, **LV2**, and **Standalone**) for **Linux**, **macOS (Universal)**, and **Windows**, built with C++17 and [JUCE](https://juce.com/).
 
 Structured around the three temporal stages of a kick drum — **1 Click** (transient attack), **2 Punch** (sine pitch/amplitude sweep + harmonic Oscillator 2), and **3 Tail** (clean, post-drive low-end sustain) — Boomulator pairs focused analog-inspired synthesis with 2×-oversampled saturation, an optional hybrid sample layer, MIDI note/channel filtering with MIDI Learn, and a live triggered oscilloscope with envelope overlays.
@@ -24,6 +31,25 @@ Structured around the three temporal stages of a kick drum — **1 Click** (tran
   - Real-time triggered **Oscilloscope** with `CLICK`, `PITCH`, `AMP`, and `TAIL` overlays (click anywhere or press `Space` to audition), live **Signal Flow** diagram tab, **A/B** comparison, and proportional UI scaling (`80% – 200%`).
 - **External XML Preset System**
   - **32 curated factory presets** across 6 categories (*Club & House*, *808 & Sub*, *Techno & Heavy*, *Hip-Hop & Lo-Fi*, *Pop, Funk & Acoustic*, *Electro & FX*), auto-seeded as readable XML files with recursive subfolder support, `SAVE` dialog, and `Restore Factory Presets`.
+
+---
+
+## Detail Tabs
+
+The lower detail bay keeps secondary sound-shaping, hybrid sampling, MIDI routing, and signal inspection cleanly organized into six focused tabs:
+
+| Click Shaper | Sample Layer |
+| :---: | :---: |
+| ![Click Tab](docs/screenshot-click.png) | ![Sample Tab](docs/screenshot-sample.png) |
+| *Pre-Drive routing, frequency, lowpass, and pre-body timing offset.* | *Drag & drop WAV/AIFF/FLAC/OGG with live Start/Length window markers.* |
+
+| Dynamics | MIDI Routing & Learn |
+| :---: | :---: |
+| ![Dynamics Tab](docs/screenshot-dynamics.png) | ![MIDI Tab](docs/screenshot-midi.png) |
+| *Velocity sensitivity to Level, Pitch, and Click plus analog Variation.* | *All/Single Note filter, MIDI Learn, Channel filter, Keytrack, and live Monitor.* |
+
+![Signal Flow Tab](docs/screenshot-signal.png)
+*Live Signal Flow diagram updating in real time with active layers, pre/post-drive routing, and base tuning.*
 
 ---
 
