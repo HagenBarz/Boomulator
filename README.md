@@ -36,20 +36,22 @@ Structured around the three temporal stages of a kick drum — **1 Click** (tran
 
 ## Detail Tabs
 
-The lower detail bay keeps secondary sound-shaping, saturation, hybrid sampling, performance response, MIDI routing, and signal inspection cleanly organized into seven signal-flow-ordered tabs (**`CLICK` · `FILTER` · `DRIVE` · `SAMPLE` · `PERFORMANCE` · `MIDI` · `SIGNAL`**):
+The lower detail bay keeps secondary sound-shaping, saturation, hybrid sampling, performance response, MIDI routing, and signal inspection cleanly organized into seven signal-flow-ordered tabs (**`CLICK` · `FILTER` · `DRIVE` · `SAMPLE` · `PERFORMANCE` · `MIDI` · `SIGNAL`**; the `CLICK` tab is shown in the main view above):
 
-| Click Shaper | Sample Layer |
+| Punch Filter | Saturation (`DRIVE`) |
 | :---: | :---: |
-| ![Click Tab](docs/screenshot-click.png) | ![Sample Tab](docs/screenshot-sample.png) |
-| *Pre-Drive routing, frequency, lowpass, and pre-body timing offset.* | *Drag & drop WAV/AIFF/FLAC/OGG with live Start/Length window markers.* |
+| ![Filter Tab](docs/screenshot-filter.png) | ![Drive Tab](docs/screenshot-drive.png) |
+| *Pre-drive resonant Lowpass, Sub Highpass, and bipolar Filter Envelope.* | *Live transfer curve (`Soft Clip`, `Tube`, `Tape`, `Hard Clip`), Drive, Mix, and Post-Drive Lowpass.* |
 
-| Performance | MIDI Routing & Learn |
+| Sample Layer | Performance |
 | :---: | :---: |
-| ![Performance Tab](docs/screenshot-dynamics.png) | ![MIDI Tab](docs/screenshot-midi.png) |
-| *Velocity sensitivity to Level, Pitch, and Click plus analog Variation.* | *All/Single Note filter, MIDI Learn, Channel filter, Keytrack, and live Monitor.* |
+| ![Sample Tab](docs/screenshot-sample.png) | ![Performance Tab](docs/screenshot-performance.png) |
+| *Drag & drop WAV/AIFF/FLAC/OGG with Start/Length markers and `MONO BELOW` crossover.* | *Velocity sensitivity to Level, Pitch, and Click plus subtle analog Variation (Humanize).* |
 
-![Signal Flow Tab](docs/screenshot-signal.png)
-*Live Signal Flow diagram updating in real time with active layers, pre/post-drive routing, and base tuning.*
+| MIDI Routing & Learn | Live Signal Flow |
+| :---: | :---: |
+| ![MIDI Tab](docs/screenshot-midi.png) | ![Signal Flow Tab](docs/screenshot-signal.png) |
+| *All/Single Note filter, MIDI Learn, Channel filter, Keytrack, and live MIDI Monitor.* | *Real-time block diagram reflecting active layers, pre/post-drive routing, and base tuning.* |
 
 ---
 
