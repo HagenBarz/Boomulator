@@ -38,7 +38,7 @@ Structured around the three temporal stages of a kick drum — **1 Click** (tran
 
 The lower detail bay keeps secondary sound-shaping, saturation, hybrid sampling, performance response, MIDI routing, and signal inspection cleanly organized into seven signal-flow-ordered tabs (**`CLICK` · `FILTER` · `DRIVE` · `SAMPLE` · `PERFORMANCE` · `MIDI` · `SIGNAL`**; the `CLICK` tab is shown in the main view above):
 
-| Punch Filter | Saturation (`DRIVE`) |
+| Filter | Drive |
 | :---: | :---: |
 | ![Filter Tab](docs/screenshot-filter.png) | ![Drive Tab](docs/screenshot-drive.png) |
 | *Pre-drive resonant Lowpass, Sub Highpass, and bipolar Filter Envelope.* | *Live transfer curve (`Soft Clip`, `Tube`, `Tape`, `Hard Clip`), Drive, Mix, and Post-Drive Lowpass.* |
