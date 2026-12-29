@@ -74,6 +74,10 @@ public:
     bool isOutputLocked() const noexcept { return outputLocked.load (std::memory_order_relaxed); }
     void setOutputLocked (bool shouldLock) noexcept { outputLocked.store (shouldLock, std::memory_order_relaxed); }
 
+    /** UI Hover Tooltips toggle (persisted across editor reopen) */
+    bool areTooltipsEnabled() const noexcept { return tooltipsEnabled.load (std::memory_order_relaxed); }
+    void setTooltipsEnabled (bool enabled) noexcept { tooltipsEnabled.store (enabled, std::memory_order_relaxed); }
+
     /** MIDI Learn & Live MIDI Monitor */
     struct MidiMonitorSnapshot
     {
@@ -203,7 +207,8 @@ private:
     int activeSlot = 0;
     juce::ValueTree slotStates[2];
     BoomulatorPresets::PresetManager presetManager;
-    std::atomic<bool> outputLocked { true };
+    std::atomic<bool> outputLocked    { true };
+    std::atomic<bool> tooltipsEnabled { true };
 
     // Sample layer state (lock-free audio handoff: audio thread never locks or frees memory!)
     juce::AudioFormatManager formatManager;

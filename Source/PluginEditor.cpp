@@ -29,46 +29,63 @@ void BoomulatorAudioProcessorEditor::ScaledContentView::paint (juce::Graphics& g
     // --- Header Branding (Title + Description beside it, HABA THE JUT underneath) ---
     {
         g.setColour (Palette::accentBody);
-        g.fillRoundedRectangle (14.0f, 13.0f, 3.5f, 27.0f, 1.75f);
+        g.fillRoundedRectangle (14.0f, 11.0f, 3.5f, 29.0f, 1.75f);
 
-        const auto titleFont = juce::Font (juce::FontOptions (19.5f, juce::Font::bold));
+        const auto titleFont = juce::Font (juce::FontOptions (20.5f, juce::Font::bold));
         g.setFont (titleFont);
         const juce::String titleStr ("BOOMULATOR");
         const int titleW = juce::roundToInt (juce::GlyphArrangement::getStringWidth (titleFont, titleStr)) + 4;
 
         g.setColour (Palette::textPrimary);
-        g.drawText (titleStr, 25, 9, titleW, 22, juce::Justification::centredLeft, false);
+        g.drawText (titleStr, 25, 7, titleW, 23, juce::Justification::centredLeft, false);
 
         g.setColour (Palette::accentBody.withAlpha (0.90f));
-        g.setFont (juce::Font (juce::FontOptions (10.5f, juce::Font::bold)));
-        g.drawText ("KICK DRUM SYNTHESIZER", 25 + titleW + 8, 13, 180, 17, juce::Justification::centredLeft, false);
+        g.setFont (juce::Font (juce::FontOptions (11.2f, juce::Font::bold)));
+        g.drawText ("KICK DRUM SYNTHESIZER", 25 + titleW + 6, 11, 180, 18, juce::Justification::centredLeft, false);
 
         g.setColour (Palette::textSecondary.withAlpha (0.85f));
-        g.setFont (juce::Font (juce::FontOptions (9.0f, juce::Font::bold)));
-        g.drawText ("HABA THE JUT", 26, 31, 140, 12, juce::Justification::centredLeft, false);
+        g.setFont (juce::Font (juce::FontOptions (9.8f, juce::Font::bold)));
+        g.drawText ("HABA THE JUT", 26, 30, 140, 13, juce::Justification::centredLeft, false);
     }
 
-    // --- Dedicated Meter Card ---
+    // --- Top Band: Unified MASTER & Stereo Meter Card (beside Visualizer) ---
     {
-        const auto mf = owner.meterCardRect.toFloat();
+        const auto mf = owner.masterCardRect.toFloat();
         g.setColour (Palette::cardBg);
         g.fillRoundedRectangle (mf, 8.0f);
+
+        g.setColour (Palette::accentMaster.withAlpha (0.88f));
+        g.fillRoundedRectangle (mf.getX() + 12.0f, mf.getY() + 1.0f, 34.0f, 2.5f, 1.25f);
+
         g.setColour (Palette::cardBorder);
         g.drawRoundedRectangle (mf.reduced (0.5f), 8.0f, 1.0f);
+
+        g.setColour (Palette::accentMaster.withAlpha (0.95f));
+        g.setFont (juce::Font (juce::FontOptions (12.4f, juce::Font::bold)));
+        g.drawText ("MASTER", owner.masterCardRect.getX() + 10, owner.masterCardRect.getY() + 6,
+                    64, 18, juce::Justification::centredLeft, false);
+
+        g.setColour (Palette::cardBorder.withAlpha (0.55f));
+        g.drawHorizontalLine (owner.masterCardRect.getY() + 29, mf.getX() + 10.0f, mf.getRight() - 10.0f);
+
+        // Subtle vertical divider between OUTPUT knob and integrated Stereo Meter
+        const int divX = owner.masterCardRect.getRight() - 80;
+        g.setColour (Palette::cardBorder.withAlpha (0.45f));
+        g.drawVerticalLine (divX, mf.getY() + 34.0f, mf.getBottom() - 8.0f);
     }
 
-    // --- Core Sound Stage Cards (7-Col 1 CLICK | 2 PUNCH | 3 TAIL   +   2-Col DRIVE | MASTER) ---
-    const int stageHeaderLineY = owner.generatorCardRect.getY() + 52;
-    drawGeneratorStageCard (g, owner.generatorCardRect,  stageHeaderLineY);
-    drawRightStageCard     (g, owner.rightStageCardRect, stageHeaderLineY);
+    // --- Core Sound Stage Card (Full-Width 7-Col 1 CLICK | 2 PUNCH | 3 TAIL) ---
+    const int stageHeaderLineY = owner.generatorCardRect.getY() + 53;
+    drawGeneratorStageCard (g, owner.generatorCardRect, stageHeaderLineY);
 
-    // Subtle horizontal separator between Hero row and Compact row inside both Core cards
-    const int sepY = stageHeaderLineY + 114;
+    // Subtle horizontal separator between Hero row and Compact row inside Core card
+    const int sepY = stageHeaderLineY + 115;
     g.setColour (Palette::cardBorder.withAlpha (0.35f));
-    g.drawHorizontalLine (sepY, static_cast<float> (owner.generatorCardRect.getX() + 12),  static_cast<float> (owner.generatorCardRect.getRight() - 12));
-    g.drawHorizontalLine (sepY, static_cast<float> (owner.rightStageCardRect.getX() + 12), static_cast<float> (owner.rightStageCardRect.getRight() - 12));
+    g.drawHorizontalLine (sepY,
+                          static_cast<float> (owner.generatorCardRect.getX() + 12),
+                          static_cast<float> (owner.generatorCardRect.getRight() - 12));
 
-    // --- Tabbed Detail Bay Card ---
+    // --- 7-Tab Detail Bay Card ---
     {
         const auto df = owner.detailCardRect.toFloat();
         g.setColour (Palette::cardBg);
@@ -76,7 +93,7 @@ void BoomulatorAudioProcessorEditor::ScaledContentView::paint (juce::Graphics& g
         g.setColour (Palette::cardBorder);
         g.drawRoundedRectangle (df.reduced (0.5f), 8.0f, 1.0f);
 
-        const int tabBarBottom = owner.detailCardRect.getY() + 34;
+        const int tabBarBottom = owner.detailCardRect.getY() + 35;
         g.setColour (Palette::cardBorder.withAlpha (0.65f));
         g.drawHorizontalLine (tabBarBottom, df.getX() + 10.0f, df.getRight() - 10.0f);
 
@@ -92,7 +109,7 @@ void BoomulatorAudioProcessorEditor::ScaledContentView::paint (juce::Graphics& g
         if (sampleName.isNotEmpty())
         {
             if (rightBadge.isNotEmpty())
-                rightBadge += "   |   ";
+                rightBadge += "  |  ";
             rightBadge += "SAMPLE: " + sampleName;
         }
 
@@ -100,21 +117,21 @@ void BoomulatorAudioProcessorEditor::ScaledContentView::paint (juce::Graphics& g
         {
             g.setColour (sampleName.isNotEmpty() ? Palette::accentSample.withAlpha (0.90f)
                                                  : Palette::accentBody.withAlpha (0.90f));
-            g.setFont (juce::Font (juce::FontOptions (10.0f, juce::Font::bold)));
+            g.setFont (juce::Font (juce::FontOptions (11.0f, juce::Font::bold)));
             g.drawText (rightBadge,
-                        owner.detailCardRect.getX() + 585, owner.detailCardRect.getY() + 6,
-                        owner.detailCardRect.getWidth() - 599, 22,
+                        owner.detailCardRect.getX() + 592, owner.detailCardRect.getY() + 6,
+                        owner.detailCardRect.getWidth() - 604, 23,
                         juce::Justification::centredRight, true);
         }
 
-        const int contentTop    = tabBarBottom + 8;
-        const int contentBottom = owner.detailCardRect.getBottom() - 10;
+        const int contentTop    = tabBarBottom + 7;
+        const int contentBottom = owner.detailCardRect.getBottom() - 8;
 
         auto drawSubHeader = [&] (int x, int w, const juce::String& label, juce::Colour accent)
         {
-            g.setColour (accent.withAlpha (0.90f));
-            g.setFont (juce::Font (juce::FontOptions (10.0f, juce::Font::bold)));
-            g.drawText (label, x, contentTop, w, 14, juce::Justification::centredLeft, false);
+            g.setColour (accent.withAlpha (0.92f));
+            g.setFont (juce::Font (juce::FontOptions (11.4f, juce::Font::bold)));
+            g.drawText (label, x, contentTop, w, 16, juce::Justification::centredLeft, false);
         };
 
         auto drawVertSep = [&] (int x)
@@ -123,76 +140,100 @@ void BoomulatorAudioProcessorEditor::ScaledContentView::paint (juce::Graphics& g
             g.drawVerticalLine (x, static_cast<float> (contentTop), static_cast<float> (contentBottom));
         };
 
-        if (owner.activeTab == 0) // FILTER
+        if (owner.activeTab == 0) // CLICK
         {
-            const int fltLeft = owner.detailCardRect.getCentreX() - 360;
-            drawSubHeader (fltLeft, 100, "PUNCH FILTER", Palette::accentFilter);
-            g.setColour (Palette::textDim.brighter (0.18f));
-            g.setFont (juce::Font (juce::FontOptions (9.0f, juce::Font::bold)));
-            g.drawText ("PRE-DRIVE", fltLeft + 92, contentTop, 100, 14, juce::Justification::centredLeft, false);
+            const int clickLeft = owner.detailCardRect.getCentreX() - 310;
+            drawSubHeader (clickLeft, 200, "CLICK TRANSIENT SHAPER", Palette::accentClick);
         }
-        else if (owner.activeTab == 1) // CLICK
+        else if (owner.activeTab == 1) // FILTER
         {
-            const int clickLeft = owner.detailCardRect.getCentreX() - 280;
-            drawSubHeader (clickLeft, 160, "CLICK TRANSIENT SHAPER", Palette::accentClick);
+            const int fltLeft = owner.detailCardRect.getCentreX() - 390;
+            drawSubHeader (fltLeft, 114, "PUNCH FILTER", Palette::accentFilter);
+            g.setColour (Palette::textDim.brighter (0.22f));
+            g.setFont (juce::Font (juce::FontOptions (10.2f, juce::Font::bold)));
+            g.drawText ("PRE-DRIVE", fltLeft + 106, contentTop + 1, 100, 15, juce::Justification::centredLeft, false);
         }
-        else if (owner.activeTab == 2) // SAMPLE
+        else if (owner.activeTab == 2) // DRIVE
+        {
+            const int dx = owner.detailCardRect.getX() + 16;
+            drawSubHeader (dx, 188, "TRANSFER CURVE", Palette::accentSat);
+            drawVertSep (dx + 204);
+            drawSubHeader (dx + 218, 168, "SATURATION MODE", Palette::accentSat);
+            drawVertSep (dx + 392);
+            drawSubHeader (dx + 408, 220, "DRIVE CONTROLS", Palette::accentSat);
+
+            static const char* modeDescriptions[4] = {
+                "Smooth symmetric tanh warmth and gentle harmonic density.",
+                "Warm asymmetric triode curve adding even and odd harmonics.",
+                "Soft magnetic tape compression with musical rounded peaks.",
+                "Aggressive clipper with a crisp micro-knee for hard punch."
+            };
+            const int modeIdx = std::clamp (params.driveType, 0, 3);
+            g.setFont (juce::Font (juce::FontOptions (10.6f, juce::Font::plain)));
+            g.setColour (Palette::textSecondary);
+            g.drawFittedText (modeDescriptions[modeIdx],
+                              dx + 218, contentTop + 56, 162, 46,
+                              juce::Justification::topLeft, 3);
+        }
+        else if (owner.activeTab == 3) // SAMPLE
         {
             const int smpLeft = owner.detailCardRect.getX() + 16;
-            drawSubHeader (smpLeft, 140, "SAMPLE LAYER", Palette::accentSample);
-            drawVertSep (smpLeft + 344);
-            drawSubHeader (smpLeft + 358, 200, "SAMPLE CONTROLS", Palette::accentSample);
+            drawSubHeader (smpLeft, 130, "SAMPLE LAYER", Palette::accentSample);
+            drawVertSep (smpLeft + 282);
+            drawSubHeader (smpLeft + 294, 220, "SAMPLE CONTROLS", Palette::accentSample);
         }
-        else if (owner.activeTab == 3) // DYNAMICS
+        else if (owner.activeTab == 4) // DYNAMICS
         {
-            const int dynLeft = owner.detailCardRect.getCentreX() - 320;
-            drawSubHeader (dynLeft, 200, "VELOCITY RESPONSE", Palette::accentSample);
-            drawVertSep (dynLeft + 440);
-            drawSubHeader (dynLeft + 460, 180, "HUMANIZE", Palette::accentBody);
+            const int dynLeft = owner.detailCardRect.getCentreX() - 335;
+            drawSubHeader (dynLeft, 220, "VELOCITY RESPONSE", Palette::accentSample);
+            drawVertSep (dynLeft + 462);
+            drawSubHeader (dynLeft + 482, 180, "HUMANIZE", Palette::accentBody);
         }
-        else if (owner.activeTab == 4) // MIDI
+        else if (owner.activeTab == 5) // MIDI
         {
-            const int leftX = owner.detailCardRect.getX() + 18;
-            const int trackX = leftX + 458;
-            const int monX   = trackX + 206;
-            const int monW   = owner.detailCardRect.getRight() - monX - 18;
+            const int leftX  = owner.detailCardRect.getX() + 16;
+            const int trackX = leftX + 412;
+            const int monX   = trackX + 190;
+            const int monW   = owner.detailCardRect.getRight() - monX - 16;
 
             drawSubHeader (leftX,  220, "MIDI TRIGGER FILTER", Palette::accentBody);
             drawVertSep (trackX - 12);
-            drawSubHeader (trackX, 180, "PITCH TRACKING", Palette::accentAmp);
+            drawSubHeader (trackX, 174, "PITCH TRACKING", Palette::accentAmp);
             drawVertSep (monX - 12);
             drawSubHeader (monX,   monW, "MIDI MONITOR", Palette::accentMaster);
 
             // Micro-labels above Trigger Filter controls
-            g.setFont (juce::Font (juce::FontOptions (9.2f, juce::Font::bold)));
+            g.setFont (juce::Font (juce::FontOptions (10.2f, juce::Font::bold)));
             g.setColour (Palette::textSecondary);
             const int lblY = contentTop + 20;
-            g.drawText ("NOTE MODE",    leftX,       lblY, 126, 13, juce::Justification::centredLeft, false);
-            g.drawText ("TRIGGER NOTE", leftX + 134, lblY, 110, 13, juce::Justification::centredLeft, false);
-            g.drawText ("CHANNEL",      leftX + 340, lblY, 92,  13, juce::Justification::centredLeft, false);
+            g.drawText ("NOTE MODE",    leftX,       lblY, 114, 14, juce::Justification::centredLeft, false);
+            g.drawText ("TRIGGER NOTE", leftX + 122, lblY, 100, 14, juce::Justification::centredLeft, false);
+            g.drawText ("CHANNEL",      leftX + 306, lblY, 84,  14, juce::Justification::centredLeft, false);
 
-            g.setFont (juce::Font (juce::FontOptions (9.5f, juce::Font::plain)));
-            g.setColour (Palette::textDim.brighter (0.2f));
+            g.setFont (juce::Font (juce::FontOptions (10.4f, juce::Font::plain)));
+            g.setColour (Palette::textDim.brighter (0.24f));
             g.drawText ("MIDI filter settings stay intact when switching presets.",
-                        leftX, contentTop + 72, 430, 16, juce::Justification::centredLeft, false);
+                        leftX, contentTop + 70, 392, 18, juce::Justification::centredLeft, false);
 
-            // Pitch Tracking helper text
+            // Pitch Tracking helper text (wrapped cleanly across 2 lines, zero ellipsis truncation)
             const bool singleMode = (owner.midiNoteModeBox.getSelectedItemIndex() == 1);
             if (params.keytrack && singleMode)
             {
                 g.setColour (Palette::accentClick.withAlpha (0.9f));
-                g.drawText ("Single Note filter active: only trigger note sounds.",
-                            trackX, contentTop + 68, 188, 28, juce::Justification::topLeft, true);
+                g.drawFittedText ("Single Note filter active: only trigger note sounds.",
+                                  trackX, contentTop + 67, 170, 32,
+                                  juce::Justification::topLeft, 2);
             }
             else
             {
-                g.setColour (Palette::textDim.brighter (0.2f));
-                g.drawText ("Play kick chromatically via MIDI notes (808 basslines).",
-                            trackX, contentTop + 68, 188, 28, juce::Justification::topLeft, true);
+                g.setColour (Palette::textDim.brighter (0.24f));
+                g.drawFittedText ("Play kick chromatically via MIDI notes (808 basslines).",
+                                  trackX, contentTop + 67, 170, 32,
+                                  juce::Justification::topLeft, 2);
             }
 
             // Live MIDI Monitor box
-            const auto monBox = juce::Rectangle<int> (monX, contentTop + 22, monW, 68);
+            const auto monBox = juce::Rectangle<int> (monX, contentTop + 22, monW, 70);
             g.setColour (Palette::cardBgDeep);
             g.fillRoundedRectangle (monBox.toFloat(), 6.0f);
             g.setColour (Palette::cardBorder.withAlpha (0.85f));
@@ -209,55 +250,55 @@ void BoomulatorAudioProcessorEditor::ScaledContentView::paint (juce::Graphics& g
                 ledCol = snap.triggered ? Palette::accentFilter : Palette::accentSat;
 
             g.setColour (ledCol);
-            g.fillEllipse (static_cast<float> (monBox.getX() + 14),
+            g.fillEllipse (static_cast<float> (monBox.getX() + 12),
                            static_cast<float> (monBox.getY() + 16), 9.0f, 9.0f);
 
-            auto mr = monBox.reduced (12, 10).withTrimmedLeft (20);
+            auto mr = monBox.reduced (10, 9).withTrimmedLeft (18);
             if (learning)
             {
-                g.setFont (juce::Font (juce::FontOptions (11.5f, juce::Font::bold)));
+                g.setFont (juce::Font (juce::FontOptions (12.0f, juce::Font::bold)));
                 g.setColour (Palette::accentBody);
-                g.drawText ("PRESS ANY MIDI KEY TO LEARN...", mr.removeFromTop (22), juce::Justification::centredLeft, true);
-                g.setFont (juce::Font (juce::FontOptions (9.8f, juce::Font::plain)));
+                g.drawText ("PRESS ANY MIDI KEY...", mr.removeFromTop (22), juce::Justification::centredLeft, true);
+                g.setFont (juce::Font (juce::FontOptions (10.5f, juce::Font::plain)));
                 g.setColour (Palette::textSecondary);
-                g.drawText ("Next incoming Note-On sets Trigger Note & Single Note mode.", mr, juce::Justification::centredLeft, true);
+                g.drawFittedText ("Next Note-On sets Trigger Note & Single Note mode.",
+                                  mr, juce::Justification::topLeft, 2);
             }
             else if (snap.note >= 0)
             {
-                g.setFont (juce::Font (juce::FontOptions (12.0f, juce::Font::bold)));
+                g.setFont (juce::Font (juce::FontOptions (12.5f, juce::Font::bold)));
                 g.setColour (Palette::textPrimary);
                 const juce::String noteLine = midiNoteToDisplayString (snap.note)
-                                            + "   |   Ch " + juce::String (snap.channel)
-                                            + "   |   Vel " + juce::String (snap.velocity);
+                                            + "  |  Ch " + juce::String (snap.channel)
+                                            + "  |  Vel " + juce::String (snap.velocity);
                 g.drawText (noteLine, mr.removeFromTop (24), juce::Justification::centredLeft, true);
 
-                g.setFont (juce::Font (juce::FontOptions (10.0f, juce::Font::bold)));
+                g.setFont (juce::Font (juce::FontOptions (11.0f, juce::Font::bold)));
                 g.setColour (snap.triggered ? Palette::accentFilter : Palette::accentSat);
                 g.drawText (snap.triggered ? "TRIGGERED" : "FILTERED OUT",
-                            mr.removeFromTop (18), juce::Justification::centredLeft, false);
+                            mr.removeFromTop (19), juce::Justification::centredLeft, false);
             }
             else
             {
-                g.setFont (juce::Font (juce::FontOptions (11.0f, juce::Font::plain)));
+                g.setFont (juce::Font (juce::FontOptions (11.6f, juce::Font::plain)));
                 g.setColour (Palette::textSecondary);
-                g.drawText ("Waiting for MIDI Note-On...", mr.removeFromTop (24), juce::Justification::centredLeft, false);
-                g.setFont (juce::Font (juce::FontOptions (9.5f, juce::Font::plain)));
-                g.setColour (Palette::textDim.brighter (0.15f));
-                g.drawText ("Play your MIDI keyboard or DAW drum track.", mr, juce::Justification::centredLeft, false);
+                g.drawText ("Waiting for MIDI Note-On...", mr.removeFromTop (23), juce::Justification::centredLeft, false);
+                g.setFont (juce::Font (juce::FontOptions (10.4f, juce::Font::plain)));
+                g.setColour (Palette::textDim.brighter (0.20f));
+                g.drawText ("Play MIDI keyboard or drum track.", mr, juce::Justification::centredLeft, true);
             }
         }
-        else // Tab 5: SIGNAL (Live Block Diagram + Tuning Info)
+        else // Tab 6: SIGNAL (Live Block Diagram + Tuning Info)
         {
-            const auto area = juce::Rectangle<int> (owner.detailCardRect.getX() + 18, contentTop,
-                                                    owner.detailCardRect.getWidth() - 36,
+            const auto area = juce::Rectangle<int> (owner.detailCardRect.getX() + 16, contentTop,
+                                                    owner.detailCardRect.getWidth() - 32,
                                                     contentBottom - contentTop);
 
             drawSubHeader (area.getX(), 200, "LIVE SIGNAL FLOW", Palette::accentMaster);
 
-            // Draw clean vector block diagram
             const int row1Y = contentTop + 22;
-            const int row2Y = contentTop + 62;
-            const int boxH  = 28;
+            const int row2Y = contentTop + 60;
+            const int boxH  = 27;
 
             auto drawNode = [&] (int x, int y, int w, const juce::String& label, juce::Colour accent, bool active)
             {
@@ -268,8 +309,8 @@ void BoomulatorAudioProcessorEditor::ScaledContentView::paint (juce::Graphics& g
                 g.setColour (active ? accent.withAlpha (0.80f) : Palette::cardBorder);
                 g.drawRoundedRectangle (r, 5.0f, 1.1f);
                 g.setColour (active ? Palette::textPrimary : Palette::textDim);
-                g.setFont (juce::Font (juce::FontOptions (10.0f, juce::Font::bold)));
-                g.drawText (label, r.toNearestInt(), juce::Justification::centred, false);
+                g.setFont (juce::Font (juce::FontOptions (10.6f, juce::Font::bold)));
+                g.drawText (label, r.toNearestInt(), juce::Justification::centred, true);
             };
 
             auto drawArrow = [&] (float x1, float y1, float x2, float y2, juce::Colour col)
@@ -277,7 +318,7 @@ void BoomulatorAudioProcessorEditor::ScaledContentView::paint (juce::Graphics& g
                 g.setColour (col);
                 g.drawLine (x1, y1, x2 - 4.0f, y2, 1.4f);
                 juce::Path head;
-                head.addTriangle (x2, y2, x2 - 6.0f, y2 - 3.5f, x2 - 6.0f, y2 + 3.5f);
+                head.addTriangle (x2, y2, x2 - 5.5f, y2 - 3.2f, x2 - 5.5f, y2 + 3.2f);
                 g.fillPath (head);
             };
 
@@ -290,12 +331,11 @@ void BoomulatorAudioProcessorEditor::ScaledContentView::paint (juce::Graphics& g
             const bool hasTail   = (params.subLevel > 0.005f);
             const bool hasSample = sampleName.isNotEmpty() && (params.sampleLevel > 0.005f);
 
-            // Row 1: [2 PUNCH + OSC2] -> [FILTER] -> [DRIVE] -> [SUM + 3 TAIL] -> [MONO / MASTER]
-            const int xPunch  = bx;          const int wPunch  = 168;
-            const int xFilter = bx + 194;    const int wFilter = 112;
-            const int xDrive  = bx + 332;    const int wDrive  = 130;
-            const int xSum    = bx + 488;    const int wSum    = 148;
-            const int xMaster = bx + 662;    const int wMaster = 158;
+            const int xPunch  = bx;          const int wPunch  = 138;
+            const int xFilter = bx + 156;    const int wFilter = 84;
+            const int xDrive  = bx + 258;    const int wDrive  = 126;
+            const int xSum    = bx + 402;    const int wSum    = 122;
+            const int xMaster = bx + 542;    const int wMaster = 142;
 
             drawNode (xPunch,  row1Y, wPunch,  hasOsc2 ? "2 PUNCH + OSC 2" : "2 PUNCH (SINE)", Palette::accentBody, true);
             drawArrow (static_cast<float> (xPunch + wPunch), static_cast<float> (mid1),
@@ -318,13 +358,12 @@ void BoomulatorAudioProcessorEditor::ScaledContentView::paint (juce::Graphics& g
 
             static const char* limNames[3] = { "OFF", "CLIP", "LIM" };
             drawNode (xMaster, row1Y, wMaster,
-                      "MONO + MASTER (" + juce::String (limNames[std::clamp (params.outputLimiter, 0, 2)]) + ")",
+                      "MASTER (" + juce::String (limNames[std::clamp (params.outputLimiter, 0, 2)]) + ")",
                       Palette::accentMaster, true);
 
-            // Row 2: [1 CLICK (Pre/Post Drive)] and [SAMPLE (Pre/Post Drive)] + [3 TAIL]
-            const int xClk = bx;       const int wClk = 168;
-            const int xSmp = bx + 194; const int wSmp = 168;
-            const int xTl  = bx + 488; const int wTl  = 148;
+            const int xClk = bx;       const int wClk = 138;
+            const int xSmp = bx + 156; const int wSmp = 152;
+            const int xTl  = bx + 402; const int wTl  = 122;
 
             drawNode (xClk, row2Y, wClk,
                       params.clickPreSat ? "1 CLICK (PRE-DRIVE)" : "1 CLICK (POST-DRIVE)",
@@ -336,7 +375,6 @@ void BoomulatorAudioProcessorEditor::ScaledContentView::paint (juce::Graphics& g
 
             drawNode (xTl, row2Y, wTl, "3 CLEAN TAIL", Palette::accentSub, hasTail);
 
-            // Routing lines from Row 2 up into Row 1 (Drive or Mix+Tail)
             auto routeUp = [&] (int fromX, int toX, juce::Colour col)
             {
                 const float fx = static_cast<float> (fromX);
@@ -349,20 +387,20 @@ void BoomulatorAudioProcessorEditor::ScaledContentView::paint (juce::Graphics& g
                 g.drawLine (fx, midY, tx, midY, 1.3f);
                 g.drawLine (tx, midY, tx, ty + 4.0f, 1.3f);
                 juce::Path up;
-                up.addTriangle (tx, ty, tx - 3.5f, ty + 5.5f, tx + 3.5f, ty + 5.5f);
+                up.addTriangle (tx, ty, tx - 3.2f, ty + 5.0f, tx + 3.2f, ty + 5.0f);
                 g.fillPath (up);
             };
 
-            routeUp (xClk + wClk / 2, params.clickPreSat  ? (xDrive + 26) : (xSum + 24),
+            routeUp (xClk + wClk / 2, params.clickPreSat  ? (xDrive + 24) : (xSum + 22),
                      hasClick ? Palette::accentClick.withAlpha (0.8f) : Palette::cardBorder);
-            routeUp (xSmp + wSmp / 2, params.samplePreSat ? (xDrive + wDrive - 26) : (xSum + wSum - 24),
+            routeUp (xSmp + wSmp / 2, params.samplePreSat ? (xDrive + wDrive - 24) : (xSum + wSum - 22),
                      hasSample ? Palette::accentSample.withAlpha (0.8f) : Palette::cardBorder);
             routeUp (xTl + wTl / 2, xSum + wSum / 2,
                      hasTail ? Palette::accentSub.withAlpha (0.85f) : Palette::cardBorder);
 
             // Right tuning summary panel inside Signal tab
-            const auto tuneBox = juce::Rectangle<int> (xMaster + wMaster + 16, row1Y,
-                                                       area.getRight() - (xMaster + wMaster + 16),
+            const auto tuneBox = juce::Rectangle<int> (xMaster + wMaster + 14, row1Y,
+                                                       area.getRight() - (xMaster + wMaster + 14),
                                                        (row2Y + boxH) - row1Y);
             g.setColour (Palette::cardBgDeep);
             g.fillRoundedRectangle (tuneBox.toFloat(), 5.0f);
@@ -371,12 +409,12 @@ void BoomulatorAudioProcessorEditor::ScaledContentView::paint (juce::Graphics& g
 
             const float effEnd = params.snapToNote ? snapFrequencyToMidiNote (params.pitchEnd) : params.pitchEnd;
             auto tr = tuneBox.reduced (8, 5);
-            g.setFont (juce::Font (juce::FontOptions (10.5f, juce::Font::bold)));
+            g.setFont (juce::Font (juce::FontOptions (11.5f, juce::Font::bold)));
             g.setColour (Palette::accentBody);
             g.drawText (frequencyToNoteName (effEnd) + "  (" + juce::String (effEnd, 1) + " Hz)",
-                        tr.removeFromTop (18), juce::Justification::centredLeft, true);
+                        tr.removeFromTop (19), juce::Justification::centredLeft, true);
 
-            g.setFont (juce::Font (juce::FontOptions (9.6f, juce::Font::plain)));
+            g.setFont (juce::Font (juce::FontOptions (10.6f, juce::Font::plain)));
             g.setColour (Palette::textSecondary);
             g.drawText ("Keytrack: " + juce::String (params.keytrack ? "ON" : "OFF"),
                         tr.removeFromTop (16), juce::Justification::centredLeft, true);
@@ -390,215 +428,208 @@ void BoomulatorAudioProcessorEditor::ScaledContentView::resized()
 {
     constexpr int padX = 14;
     constexpr int gap  = 10;
-    const int contentW = getWidth() - 2 * padX; // 1012
+    const int contentW = getWidth() - 2 * padX; // 892
 
-    // --- Band 1: Header Bar (y = 10 .. 46) ---
+    // --- Band 1: Header Bar (y = 8 .. 46) ---
     {
-        auto hdr = juce::Rectangle<int> (padX + 360, 14, contentW - 360, 28);
+        auto hdr = juce::Rectangle<int> (padX + 340, 12, contentW - 340, 28);
 
-        owner.triggerBtn.setBounds (hdr.removeFromRight (80));
-        hdr.removeFromRight (10);
+        owner.tooltipsBtn.setBounds (hdr.removeFromRight (26));
+        hdr.removeFromRight (6);
+
+        owner.triggerBtn.setBounds (hdr.removeFromRight (78));
+        hdr.removeFromRight (8);
 
         owner.copyABBtn.setBounds (hdr.removeFromRight (38));
         hdr.removeFromRight (3);
         owner.slotBBtn.setBounds (hdr.removeFromRight (26));
         hdr.removeFromRight (3);
         owner.slotABtn.setBounds (hdr.removeFromRight (26));
-        hdr.removeFromRight (14);
+        hdr.removeFromRight (10);
 
         // External XML Preset Bar: < [Preset Selector ▼] > [SAVE]
         owner.savePresetBtn.setBounds (hdr.removeFromRight (48));
         hdr.removeFromRight (4);
         owner.nextPresetBtn.setBounds (hdr.removeFromRight (24));
         hdr.removeFromRight (3);
-        owner.presetMenuBtn.setBounds (hdr.removeFromRight (224));
+        owner.presetMenuBtn.setBounds (hdr.removeFromRight (192));
         hdr.removeFromRight (3);
         owner.prevPresetBtn.setBounds (hdr.removeFromRight (24));
     }
 
-    // --- Band 2: Visualizer + Dedicated Stereo Meter (y = 54 .. 198) ---
+    // --- Band 2: Compact Visualizer | Unified MASTER + Stereo Meter Card (y = 52 .. 180, h = 128) ---
     {
-        const int y = 54;
-        const int h = 144;
-        const int meterW = 76;
-        const int visW = contentW - meterW - gap;
+        const int y = 52;
+        const int h = 128;
+        const int masterW = 240;
+        const int visW    = contentW - masterW - gap; // 642
 
         owner.visualizer.setBounds (padX, y, visW, h);
-        owner.meterCardRect = juce::Rectangle<int> (padX + visW + gap, y, meterW, h);
-        owner.meter.setBounds (owner.meterCardRect.reduced (6, 6));
+
+        owner.masterCardRect = juce::Rectangle<int> (padX + visW + gap, y, masterW, h);
+        owner.limiterBox.setBounds    (owner.masterCardRect.getX() + 76,     y + 5, 128, 20);
+        owner.outputLockBtn.setBounds (owner.masterCardRect.getRight() - 26, y + 5, 20,  20);
+
+        const int meterW = 74;
+        const int knobAreaW = masterW - meterW - 14;
+        owner.outputGainKnob.setBounds (owner.masterCardRect.getX() + 6, y + 32, knobAreaW, h - 36);
+        owner.meter.setBounds (owner.masterCardRect.getRight() - meterW - 4, y + 32, meterW, h - 36);
     }
 
-    // --- Band 3: Core Sound Stage (y = 208 .. 456, h = 248) ---
-    // Left 3-Phase Generator Card: 7 cols (768 px -> 108 px/col)
-    // Right Drive & Master Card:   2 cols (234 px -> 111 px/col)
+    // --- Band 3: Full-Width 3-Phase Kick Generator (y = 188 .. 438, h = 250, 7 cols à ~126 px) ---
     {
-        const int y = 208;
-        const int h = 248;
-        const int genW   = 768;
-        const int rightW = contentW - genW - gap; // 234
+        const int y = 188;
+        const int h = 250;
 
-        owner.generatorCardRect  = juce::Rectangle<int> (padX, y, genW, h);
-        owner.rightStageCardRect = juce::Rectangle<int> (owner.generatorCardRect.getRight() + gap, y, rightW, h);
+        owner.generatorCardRect = juce::Rectangle<int> (padX, y, contentW, h);
 
-        const int ctrlRowY = y + 25;
-        const int ctrlRowH = 21;
-        const int heroY    = y + 56;
+        const int ctrlRowY = y + 26;
+        const int ctrlRowH = 22;
+        const int heroY    = y + 57;
         const int heroH    = 108;
-        const int subY     = y + 172;
-        const int subH     = 70;
+        const int subY     = y + 171;
+        const int subH     = 73;
 
-        // Left Unified 3-Phase Generator (7 equal columns: 108 px each)
+        const int innerX = owner.generatorCardRect.getX() + 6;
+        const float colW = static_cast<float> (owner.generatorCardRect.getWidth() - 12) / 7.0f;
+
+        auto colRect = [&] (int col, int rowY, int rowH)
         {
-            const int innerX = owner.generatorCardRect.getX() + 6;
-            const float colW = static_cast<float> (owner.generatorCardRect.getWidth() - 12) / 7.0f;
+            const int cx = innerX + juce::roundToInt (static_cast<float> (col) * colW);
+            const int cw = juce::roundToInt (colW);
+            return juce::Rectangle<int> (cx, rowY, cw, rowH);
+        };
 
-            auto colRect = [&] (int col, int rowY, int rowH)
-            {
-                const int cx = innerX + juce::roundToInt (static_cast<float> (col) * colW);
-                const int cw = juce::roundToInt (colW);
-                return juce::Rectangle<int> (cx, rowY, cw, rowH);
-            };
+        // Col 0: 1 CLICK
+        owner.clickTypeBox.setBounds   (colRect (0, ctrlRowY, ctrlRowH).reduced (6, 0));
+        owner.clickLevelKnob.setBounds (colRect (0, heroY, heroH));
+        owner.clickDecayKnob.setBounds (colRect (0, subY,  subH));
 
-            // Col 0: 1 CLICK
-            owner.clickTypeBox.setBounds   (colRect (0, ctrlRowY, ctrlRowH).reduced (4, 0));
-            owner.clickLevelKnob.setBounds (colRect (0, heroY, heroH));
-            owner.clickDecayKnob.setBounds (colRect (0, subY,  subH));
+        // Cols 1 & 2: 2 PUNCH · PITCH
+        {
+            const int px = innerX + juce::roundToInt (colW) + 8;
+            const int availW = juce::roundToInt (colW * 2.0f) - 16;
+            const int bGap = 8;
+            const int wSnap  = (availW - bGap) / 2 - 8;
+            const int wPhase = availW - wSnap - bGap;
 
-            // Cols 1 & 2: 2 PUNCH · PITCH (cleanly just SNAP & PHASE RESET; Keytrack lives in MIDI tab)
-            {
-                const int px = innerX + juce::roundToInt (colW) + 6;
-                const int availW = juce::roundToInt (colW * 2.0f) - 12;
-                const int bGap = 8;
-                const int wSnap  = (availW - bGap) / 2 - 6;
-                const int wPhase = availW - wSnap - bGap;
-
-                owner.snapToNoteBtn.setBounds (px, ctrlRowY, wSnap, ctrlRowH);
-                owner.phaseResetBtn.setBounds (px + wSnap + bGap, ctrlRowY, wPhase, ctrlRowH);
-            }
-
-            owner.pitchStartKnob.setBounds (colRect (1, heroY, heroH));
-            owner.pitchEndKnob.setBounds   (colRect (2, heroY, heroH));
-            owner.pitchDecayKnob.setBounds (colRect (1, subY,  subH));
-            owner.pitchCurveKnob.setBounds (colRect (2, subY,  subH));
-
-            // Cols 3 & 4: 2 PUNCH · AMP
-            owner.ampDecayKnob.setBounds   (colRect (3, heroY, heroH));
-            owner.ampCurveKnob.setBounds   (colRect (4, heroY, heroH));
-            owner.ampAttackKnob.setBounds  (colRect (3, subY,  subH));
-            owner.ampHoldKnob.setBounds    (colRect (4, subY,  subH));
-
-            // Col 5: 2 PUNCH · OSC 2
-            owner.osc2WaveSelector.setBounds (colRect (5, heroY, heroH));
-            owner.osc2MixKnob.setBounds      (colRect (5, subY,  subH));
-
-            // Col 6: 3 TAIL (POST-DRIVE)
-            owner.tailLevelKnob.setBounds (colRect (6, heroY, heroH));
-            owner.tailDecayKnob.setBounds (colRect (6, subY,  subH));
+            owner.snapToNoteBtn.setBounds (px, ctrlRowY, wSnap, ctrlRowH);
+            owner.phaseResetBtn.setBounds (px + wSnap + bGap, ctrlRowY, wPhase, ctrlRowH);
         }
 
-        // Right Stage: DRIVE | MASTER (2 equal columns: 111 px each)
-        {
-            const int innerX = owner.rightStageCardRect.getX() + 6;
-            const float colW = static_cast<float> (owner.rightStageCardRect.getWidth() - 12) / 2.0f;
+        owner.pitchStartKnob.setBounds (colRect (1, heroY, heroH));
+        owner.pitchEndKnob.setBounds   (colRect (2, heroY, heroH));
+        owner.pitchDecayKnob.setBounds (colRect (1, subY,  subH));
+        owner.pitchCurveKnob.setBounds (colRect (2, subY,  subH));
 
-            auto colRect = [&] (int col, int rowY, int rowH)
-            {
-                const int cx = innerX + juce::roundToInt (static_cast<float> (col) * colW);
-                const int cw = juce::roundToInt (colW);
-                return juce::Rectangle<int> (cx, rowY, cw, rowH);
-            };
+        // Cols 3 & 4: 2 PUNCH · AMP
+        owner.ampDecayKnob.setBounds   (colRect (3, heroY, heroH));
+        owner.ampCurveKnob.setBounds   (colRect (4, heroY, heroH));
+        owner.ampAttackKnob.setBounds  (colRect (3, subY,  subH));
+        owner.ampHoldKnob.setBounds    (colRect (4, subY,  subH));
 
-            owner.driveTypeBox.setBounds    (colRect (0, ctrlRowY, ctrlRowH).reduced (5, 0));
-            owner.limiterBox.setBounds      (colRect (1, ctrlRowY, ctrlRowH).reduced (5, 0));
-            owner.outputLockBtn.setBounds   (owner.rightStageCardRect.getRight() - 28,
-                                             owner.rightStageCardRect.getY() + 4, 20, 18);
+        // Col 5: 2 PUNCH · OSC 2
+        owner.osc2WaveSelector.setBounds (colRect (5, heroY, heroH));
+        owner.osc2MixKnob.setBounds      (colRect (5, subY,  subH));
 
-            owner.driveTandemKnob.setBounds (colRect (0, heroY, heroH));
-            owner.satLpKnob.setBounds       (colRect (0, subY,  subH));
-
-            owner.outputGainKnob.setBounds  (colRect (1, heroY, heroH));
-            owner.monoFreqKnob.setBounds    (colRect (1, subY,  subH));
-        }
+        // Col 6: 3 TAIL (POST-DRIVE)
+        owner.tailLevelKnob.setBounds (colRect (6, heroY, heroH));
+        owner.tailDecayKnob.setBounds (colRect (6, subY,  subH));
     }
 
-    // --- Band 4: 6-Tab Detail Bay (y = 466 .. 636, h = 170) ---
+    // --- Band 4: 7-Tab Detail Bay (y = 448 .. 604, h = 156) ---
     {
-        owner.detailCardRect = juce::Rectangle<int> (padX, 466, contentW, 170);
+        owner.detailCardRect = juce::Rectangle<int> (padX, 448, contentW, 156);
 
         int tx = owner.detailCardRect.getX() + 10;
         const int ty = owner.detailCardRect.getY() + 6;
-        owner.tabFilterBtn.setBounds   (tx, ty, 88,  22); tx += 94;
-        owner.tabClickBtn.setBounds    (tx, ty, 84,  22); tx += 90;
-        owner.tabSampleBtn.setBounds   (tx, ty, 88,  22); tx += 94;
-        owner.tabDynamicsBtn.setBounds (tx, ty, 98,  22); tx += 104;
-        owner.tabMidiBtn.setBounds     (tx, ty, 76,  22); tx += 82;
-        owner.tabSignalBtn.setBounds   (tx, ty, 84,  22);
+        owner.tabClickBtn.setBounds    (tx, ty, 70,  23); tx += 75;
+        owner.tabFilterBtn.setBounds   (tx, ty, 76,  23); tx += 81;
+        owner.tabDriveBtn.setBounds    (tx, ty, 72,  23); tx += 77;
+        owner.tabSampleBtn.setBounds   (tx, ty, 78,  23); tx += 83;
+        owner.tabDynamicsBtn.setBounds (tx, ty, 114, 23); tx += 119;
+        owner.tabMidiBtn.setBounds     (tx, ty, 62,  23); tx += 67;
+        owner.tabSignalBtn.setBounds   (tx, ty, 74,  23);
 
-        const int contentTop = owner.detailCardRect.getY() + 58;
-        const int contentH   = owner.detailCardRect.getBottom() - contentTop - 8;
+        const int contentTop = owner.detailCardRect.getY() + 59;
+        const int contentH   = owner.detailCardRect.getBottom() - contentTop - 6; // 91
 
-        // Tab 0: FILTER (5 generously spaced centered Medium knobs)
+        // Tab 0: DRIVE (Live Transfer Curve | Mode Selector | 3 separate Medium knobs)
         {
-            const int fltLeft = owner.detailCardRect.getCentreX() - 360;
-            const int fkW = 144;
-            owner.lpCutKnob.setBounds      (fltLeft + 0 * fkW, contentTop + 4, fkW, contentH - 4);
-            owner.lpResoKnob.setBounds     (fltLeft + 1 * fkW, contentTop + 4, fkW, contentH - 4);
-            owner.hpCutKnob.setBounds      (fltLeft + 2 * fkW, contentTop + 4, fkW, contentH - 4);
-            owner.filtEnvAmtKnob.setBounds (fltLeft + 3 * fkW, contentTop + 4, fkW, contentH - 4);
-            owner.filtEnvDecKnob.setBounds (fltLeft + 4 * fkW, contentTop + 4, fkW, contentH - 4);
+            const int dx = owner.detailCardRect.getX() + 16;
+            owner.driveCurve.setBounds      (dx, contentTop + 2, 190, contentH - 4);
+            owner.driveTypeBox.setBounds    (dx + 218, contentTop + 3, 156, 26);
+
+            const int dkX = dx + 408;
+            const int dkW = (owner.detailCardRect.getRight() - dkX - 16) / 3;
+            owner.driveAmountKnob.setBounds (dkX + 0 * dkW, contentTop, dkW, contentH);
+            owner.driveMixKnob.setBounds    (dkX + 1 * dkW, contentTop, dkW, contentH);
+            owner.satLpKnob.setBounds       (dkX + 2 * dkW, contentTop, dkW, contentH);
         }
 
-        // Tab 1: CLICK (dedicated centered shaper: Pre-Drive + 3 roomy knobs)
+        // Tab 1: FILTER (5 centered Medium knobs)
         {
-            const int clickLeft = owner.detailCardRect.getCentreX() - 280;
-            owner.clickPreSatBtn.setBounds (clickLeft, contentTop + 34, 108, 28);
-
-            const int ckX = clickLeft + 132;
-            const int ckW = 142;
-            owner.clickFreqKnob.setBounds   (ckX + 0 * ckW, contentTop + 4, ckW, contentH - 4);
-            owner.clickFilterKnob.setBounds (ckX + 1 * ckW, contentTop + 4, ckW, contentH - 4);
-            owner.clickPosKnob.setBounds    (ckX + 2 * ckW, contentTop + 4, ckW, contentH - 4);
+            const int fltLeft = owner.detailCardRect.getCentreX() - 390;
+            const int fkW = 156;
+            owner.lpCutKnob.setBounds      (fltLeft + 0 * fkW, contentTop, fkW, contentH);
+            owner.lpResoKnob.setBounds     (fltLeft + 1 * fkW, contentTop, fkW, contentH);
+            owner.hpCutKnob.setBounds      (fltLeft + 2 * fkW, contentTop, fkW, contentH);
+            owner.filtEnvAmtKnob.setBounds (fltLeft + 3 * fkW, contentTop, fkW, contentH);
+            owner.filtEnvDecKnob.setBounds (fltLeft + 4 * fkW, contentTop, fkW, contentH);
         }
 
-        // Tab 2: SAMPLE (large Waveform Slot with Start/Length window + 5 spacious knobs)
+        // Tab 2: CLICK (Pre-Drive + 3 roomy knobs)
+        {
+            const int clickLeft = owner.detailCardRect.getCentreX() - 310;
+            owner.clickPreSatBtn.setBounds (clickLeft, contentTop + 29, 114, 29);
+
+            const int ckX = clickLeft + 140;
+            const int ckW = 160;
+            owner.clickFreqKnob.setBounds   (ckX + 0 * ckW, contentTop, ckW, contentH);
+            owner.clickFilterKnob.setBounds (ckX + 1 * ckW, contentTop, ckW, contentH);
+            owner.clickPosKnob.setBounds    (ckX + 2 * ckW, contentTop, ckW, contentH);
+        }
+
+        // Tab 3: SAMPLE (Waveform Slot + 6 Medium knobs incl. MONO BELOW for stereo samples)
         {
             const int smpLeft = owner.detailCardRect.getX() + 16;
-            owner.samplePreSatBtn.setBounds (smpLeft + 240, owner.detailCardRect.getY() + 40, 92, 18);
-            owner.sampleSlot.setBounds      (smpLeft, contentTop + 6, 332, contentH - 10);
+            owner.samplePreSatBtn.setBounds (smpLeft + 184, owner.detailCardRect.getY() + 40, 88, 19);
+            owner.sampleSlot.setBounds      (smpLeft, contentTop + 2, 272, contentH - 4);
 
-            const int skX = smpLeft + 356;
-            const int skW = (owner.detailCardRect.getRight() - skX - 16) / 5;
-            owner.sampleLvlKnob.setBounds   (skX + 0 * skW, contentTop + 4, skW, contentH - 4);
-            owner.sampleStartKnob.setBounds (skX + 1 * skW, contentTop + 4, skW, contentH - 4);
-            owner.sampleLenKnob.setBounds   (skX + 2 * skW, contentTop + 4, skW, contentH - 4);
-            owner.sampleDecKnob.setBounds   (skX + 3 * skW, contentTop + 4, skW, contentH - 4);
-            owner.samplePtcKnob.setBounds   (skX + 4 * skW, contentTop + 4, skW, contentH - 4);
+            const int skX = smpLeft + 292;
+            const int skW = (owner.detailCardRect.getRight() - skX - 10) / 6;
+            owner.sampleLvlKnob.setBounds   (skX + 0 * skW, contentTop, skW, contentH);
+            owner.sampleStartKnob.setBounds (skX + 1 * skW, contentTop, skW, contentH);
+            owner.sampleLenKnob.setBounds   (skX + 2 * skW, contentTop, skW, contentH);
+            owner.sampleDecKnob.setBounds   (skX + 3 * skW, contentTop, skW, contentH);
+            owner.samplePtcKnob.setBounds   (skX + 4 * skW, contentTop, skW, contentH);
+            owner.monoFreqKnob.setBounds    (skX + 5 * skW, contentTop, skW, contentH);
         }
 
-        // Tab 3: DYNAMICS (centered Velocity Response + Humanize)
+        // Tab 4: DYNAMICS (Velocity Response + Humanize)
         {
-            const int dynLeft = owner.detailCardRect.getCentreX() - 320;
-            const int vkW = 140;
-            owner.velLevelKnob.setBounds (dynLeft + 0 * vkW, contentTop + 4, vkW, contentH - 4);
-            owner.velPitchKnob.setBounds (dynLeft + 1 * vkW, contentTop + 4, vkW, contentH - 4);
-            owner.velClickKnob.setBounds (dynLeft + 2 * vkW, contentTop + 4, vkW, contentH - 4);
+            const int dynLeft = owner.detailCardRect.getCentreX() - 335;
+            const int vkW = 148;
+            owner.velLevelKnob.setBounds (dynLeft + 0 * vkW, contentTop, vkW, contentH);
+            owner.velPitchKnob.setBounds (dynLeft + 1 * vkW, contentTop, vkW, contentH);
+            owner.velClickKnob.setBounds (dynLeft + 2 * vkW, contentTop, vkW, contentH);
 
-            owner.humanizeKnob.setBounds (dynLeft + 470, contentTop + 4, 150, contentH - 4);
+            owner.humanizeKnob.setBounds (dynLeft + 492, contentTop, 166, contentH);
         }
 
-        // Tab 4: MIDI (Trigger Filter + Keytrack + Live Monitor)
+        // Tab 5: MIDI (Trigger Filter + Keytrack + Live Monitor)
         {
-            const int leftX = owner.detailCardRect.getX() + 18;
+            const int leftX = owner.detailCardRect.getX() + 16;
             const int rowY  = owner.detailCardRect.getY() + 78;
             const int ctrlH = 26;
 
-            owner.midiNoteModeBox.setBounds    (leftX,       rowY, 126, ctrlH);
-            owner.midiTriggerNoteBox.setBounds (leftX + 134, rowY, 110, ctrlH);
-            owner.midiLearnBtn.setBounds       (leftX + 250, rowY, 82,  ctrlH);
-            owner.midiChannelBox.setBounds     (leftX + 340, rowY, 92,  ctrlH);
+            owner.midiNoteModeBox.setBounds    (leftX,       rowY, 114, ctrlH);
+            owner.midiTriggerNoteBox.setBounds (leftX + 122, rowY, 100, ctrlH);
+            owner.midiLearnBtn.setBounds       (leftX + 228, rowY, 70,  ctrlH);
+            owner.midiChannelBox.setBounds     (leftX + 306, rowY, 84,  ctrlH);
 
-            const int trackX = leftX + 458;
-            owner.keytrackBtn.setBounds        (trackX,      rowY, 156, ctrlH);
+            const int trackX = leftX + 412;
+            owner.keytrackBtn.setBounds        (trackX,      rowY, 166, ctrlH);
         }
     }
 }
@@ -610,6 +641,7 @@ BoomulatorAudioProcessorEditor::BoomulatorAudioProcessorEditor (BoomulatorAudioP
       content (*this),
       visualizer (p),
       meter (p),
+      driveCurve (p),
       sampleSlot (p)
 {
     setLookAndFeel (&lookAndFeel);
@@ -658,13 +690,32 @@ BoomulatorAudioProcessorEditor::BoomulatorAudioProcessorEditor (BoomulatorAudioP
     // A/B & Trigger
     slotABtn.setClickingTogglesState (false);
     slotBBtn.setClickingTogglesState (false);
+    slotABtn.setTooltip ("Switch to A/B comparison slot A");
+    slotBBtn.setTooltip ("Switch to A/B comparison slot B");
     slotABtn.onClick = [this] { audioProcessor.setActiveABSlot (0); updateABButtons(); };
     slotBBtn.onClick = [this] { audioProcessor.setActiveABSlot (1); updateABButtons(); };
     copyABBtn.onClick = [this] { audioProcessor.copyActiveSlotToOther(); };
 
     triggerBtn.setColour (juce::TextButton::buttonColourId, Palette::accentBody);
     triggerBtn.setColour (juce::TextButton::textColourOffId, Palette::bgDark);
+    triggerBtn.setTooltip ("Audition kick drum (Spacebar)");
     triggerBtn.onClick = [this] { audioProcessor.triggerManualNote (36, 0.92f); };
+
+    configureToggle (tooltipsBtn, Palette::accentMaster, 12.2f);
+    tooltipsBtn.setTooltip ("Show/hide hover tooltips");
+    const bool tipsOn = audioProcessor.areTooltipsEnabled();
+    tooltipsBtn.setToggleState (tipsOn, juce::dontSendNotification);
+    if (tipsOn)
+        tooltipWindow = std::make_unique<juce::TooltipWindow> (this, 550);
+    tooltipsBtn.onClick = [this]
+    {
+        const bool enabled = tooltipsBtn.getToggleState();
+        audioProcessor.setTooltipsEnabled (enabled);
+        if (enabled)
+            tooltipWindow = std::make_unique<juce::TooltipWindow> (this, 550);
+        else
+            tooltipWindow.reset();
+    };
 
     content.addAndMakeVisible (prevPresetBtn);
     content.addAndMakeVisible (presetMenuBtn);
@@ -674,12 +725,36 @@ BoomulatorAudioProcessorEditor::BoomulatorAudioProcessorEditor (BoomulatorAudioP
     content.addAndMakeVisible (slotBBtn);
     content.addAndMakeVisible (copyABBtn);
     content.addAndMakeVisible (triggerBtn);
+    content.addAndMakeVisible (tooltipsBtn);
 
-    // --- Band 2: Visualizer & Meter ---
+    // --- Band 2: Visualizer, MASTER & Stereo Meter ---
+    limiterBox.addItemList ({ "Off", "Soft Clip", "Limiter" }, 1);
+    limiterBox.setTooltip ("Output protection: Off, Soft Clip, or Brickwall Limiter (-0.3 dBFS)");
+    limiterAtt = std::make_unique<ComboAttachment> (apvts, outputLimiter, limiterBox);
+
+    outputLockBtn.setToggleState (audioProcessor.isOutputLocked(), juce::dontSendNotification);
+    auto updateLockTooltip = [this]
+    {
+        outputLockBtn.setTooltip (outputLockBtn.getToggleState()
+            ? "Output Locked: preset changes keep current Output Gain (click to unlock)"
+            : "Output Unlocked: preset changes also load Output Gain (click to lock)");
+    };
+    updateLockTooltip();
+    outputLockBtn.onClick = [this, updateLockTooltip]
+    {
+        audioProcessor.setOutputLocked (outputLockBtn.getToggleState());
+        updateLockTooltip();
+    };
+
+    outputGainKnob.attach (apvts, outputGain);
+
     content.addAndMakeVisible (visualizer);
+    content.addAndMakeVisible (limiterBox);
+    content.addAndMakeVisible (outputLockBtn);
+    content.addAndMakeVisible (outputGainKnob);
     content.addAndMakeVisible (meter);
 
-    // --- Band 3: Unified 3-Phase Kick Generator (1 CLICK | 2 PUNCH | 3 TAIL) ---
+    // --- Band 3: Full-Width 3-Phase Kick Generator (1 CLICK | 2 PUNCH | 3 TAIL) ---
     clickTypeBox.addItemList ({ "Noise Burst", "Sine Ping", "Hybrid" }, 1);
     clickTypeBox.setTooltip ("Transient Click generator mode");
     clickTypeAtt = std::make_unique<ComboAttachment> (apvts, clickType, clickTypeBox);
@@ -687,7 +762,9 @@ BoomulatorAudioProcessorEditor::BoomulatorAudioProcessorEditor (BoomulatorAudioP
     clickDecayKnob.attach (apvts, clickDecay);
 
     pitchStartKnob.attach (apvts, pitchStart);
+    pitchStartKnob.setArcStyle (ArcStyle::PointerOnly);
     pitchEndKnob.attach (apvts, pitchEnd);
+    pitchEndKnob.setArcStyle (ArcStyle::PointerOnly);
     pitchEndKnob.setCustomValueFormatter ([this] (double rawHz) -> juce::String
     {
         const auto params = audioProcessor.readCurrentParams();
@@ -701,9 +778,9 @@ BoomulatorAudioProcessorEditor::BoomulatorAudioProcessorEditor (BoomulatorAudioP
     pitchDecayKnob.attach (apvts, pitchDecay);
     pitchCurveKnob.attach (apvts, pitchCurve);
 
-    configureToggle (snapToNoteBtn, Palette::accentBody, 9.2f);
-    configureToggle (keytrackBtn,   Palette::accentAmp,  10.0f);
-    configureToggle (phaseResetBtn, Palette::accentBody, 9.2f);
+    configureToggle (snapToNoteBtn, Palette::accentBody, 10.6f);
+    configureToggle (keytrackBtn,   Palette::accentAmp,  11.2f);
+    configureToggle (phaseResetBtn, Palette::accentBody, 10.6f);
     snapToNoteBtn.setTooltip ("Snap Base Pitch to nearest musical note");
     keytrackBtn.setTooltip   ("Track incoming MIDI notes chromatically for 808 basslines");
     phaseResetBtn.setTooltip ("Reset oscillator phase on every trigger");
@@ -745,50 +822,15 @@ BoomulatorAudioProcessorEditor::BoomulatorAudioProcessorEditor (BoomulatorAudioP
     content.addAndMakeVisible (tailLevelKnob);
     content.addAndMakeVisible (tailDecayKnob);
 
-    // --- Band 3: Right Stage (DRIVE | MASTER) ---
-    driveTypeBox.addItemList ({ "Soft Clip", "Tube", "Tape", "Hard Clip" }, 1);
-    driveTypeBox.setTooltip ("Saturation waveshaping mode");
-    driveTypeAtt = std::make_unique<ComboAttachment> (apvts, driveType, driveTypeBox);
-    driveTandemKnob.attach (apvts, drive, driveMix);
-    satLpKnob.attach (apvts, satLowpass);
-
-    limiterBox.addItemList ({ "Off", "Soft Clip", "Limiter" }, 1);
-    limiterBox.setTooltip ("Output protection: Off, Soft Clip, or Brickwall Limiter (-0.3 dBFS)");
-    limiterAtt = std::make_unique<ComboAttachment> (apvts, outputLimiter, limiterBox);
-
-    outputLockBtn.setToggleState (audioProcessor.isOutputLocked(), juce::dontSendNotification);
-    auto updateLockTooltip = [this]
-    {
-        outputLockBtn.setTooltip (outputLockBtn.getToggleState()
-            ? "Output Locked: preset changes keep current Output Gain (click to unlock)"
-            : "Output Unlocked: preset changes also load Output Gain (click to lock)");
-    };
-    updateLockTooltip();
-    outputLockBtn.onClick = [this, updateLockTooltip]
-    {
-        audioProcessor.setOutputLocked (outputLockBtn.getToggleState());
-        updateLockTooltip();
-    };
-
-    outputGainKnob.attach (apvts, outputGain);
-    monoFreqKnob.attach (apvts, monoFreq);
-
-    content.addAndMakeVisible (driveTypeBox);
-    content.addAndMakeVisible (driveTandemKnob);
-    content.addAndMakeVisible (satLpKnob);
-    content.addAndMakeVisible (limiterBox);
-    content.addAndMakeVisible (outputLockBtn);
-    content.addAndMakeVisible (outputGainKnob);
-    content.addAndMakeVisible (monoFreqKnob);
-
-    // --- Band 4: 6 Detail Tabs ---
+    // --- Band 4: 7 Detail Tabs ---
     auto styleTab = [] (juce::TextButton& btn, juce::Colour accent)
     {
         btn.setClickingTogglesState (false);
         btn.setColour (juce::TextButton::buttonOnColourId, accent);
         btn.setColour (juce::TextButton::textColourOnId, Palette::bgDark);
-        btn.getProperties().set ("fontSize", 10.2f);
+        btn.getProperties().set ("fontSize", 11.0f);
     };
+    styleTab (tabDriveBtn,    Palette::accentSat);
     styleTab (tabFilterBtn,   Palette::accentFilter);
     styleTab (tabClickBtn,    Palette::accentClick);
     styleTab (tabSampleBtn,   Palette::accentSample);
@@ -796,13 +838,15 @@ BoomulatorAudioProcessorEditor::BoomulatorAudioProcessorEditor (BoomulatorAudioP
     styleTab (tabMidiBtn,     Palette::accentAmp);
     styleTab (tabSignalBtn,   Palette::accentMaster);
 
-    tabFilterBtn.onClick   = [this] { setActiveTab (0); };
-    tabClickBtn.onClick    = [this] { setActiveTab (1); };
-    tabSampleBtn.onClick   = [this] { setActiveTab (2); };
-    tabDynamicsBtn.onClick = [this] { setActiveTab (3); };
-    tabMidiBtn.onClick     = [this] { setActiveTab (4); };
-    tabSignalBtn.onClick   = [this] { setActiveTab (5); };
+    tabClickBtn.onClick    = [this] { setActiveTab (0); };
+    tabFilterBtn.onClick   = [this] { setActiveTab (1); };
+    tabDriveBtn.onClick    = [this] { setActiveTab (2); };
+    tabSampleBtn.onClick   = [this] { setActiveTab (3); };
+    tabDynamicsBtn.onClick = [this] { setActiveTab (4); };
+    tabMidiBtn.onClick     = [this] { setActiveTab (5); };
+    tabSignalBtn.onClick   = [this] { setActiveTab (6); };
 
+    content.addAndMakeVisible (tabDriveBtn);
     content.addAndMakeVisible (tabFilterBtn);
     content.addAndMakeVisible (tabClickBtn);
     content.addAndMakeVisible (tabSampleBtn);
@@ -810,8 +854,24 @@ BoomulatorAudioProcessorEditor::BoomulatorAudioProcessorEditor (BoomulatorAudioP
     content.addAndMakeVisible (tabMidiBtn);
     content.addAndMakeVisible (tabSignalBtn);
 
-    // Tab 0: Filter
+    // Tab 0: Drive (Live Transfer Curve + Mode + separate DRIVE / MIX / LOWPASS knobs)
+    driveTypeBox.addItemList ({ "Soft Clip", "Tube", "Tape", "Hard Clip" }, 1);
+    driveTypeBox.setTooltip ("Saturation waveshaping mode");
+    driveTypeAtt = std::make_unique<ComboAttachment> (apvts, driveType, driveTypeBox);
+    driveAmountKnob.attach (apvts, drive);
+    driveMixKnob.attach    (apvts, driveMix);
+    satLpKnob.attach       (apvts, satLowpass);
+    satLpKnob.setArcStyle  (ArcStyle::Inverted);
+
+    content.addChildComponent (driveCurve);
+    content.addChildComponent (driveTypeBox);
+    content.addChildComponent (driveAmountKnob);
+    content.addChildComponent (driveMixKnob);
+    content.addChildComponent (satLpKnob);
+
+    // Tab 1: Filter
     lpCutKnob.attach      (apvts, lpCutoff);
+    lpCutKnob.setArcStyle (ArcStyle::Inverted);
     lpResoKnob.attach     (apvts, lpReso);
     hpCutKnob.attach      (apvts, hpCutoff);
     filtEnvAmtKnob.attach (apvts, filterEnvAmt);
@@ -823,22 +883,24 @@ BoomulatorAudioProcessorEditor::BoomulatorAudioProcessorEditor (BoomulatorAudioP
     content.addChildComponent (filtEnvAmtKnob);
     content.addChildComponent (filtEnvDecKnob);
 
-    // Tab 1: Click Shaper
-    configureToggle (clickPreSatBtn, Palette::accentClick, 9.8f);
+    // Tab 2: Click Shaper
+    configureToggle (clickPreSatBtn, Palette::accentClick, 11.0f);
     clickPreSatBtn.setTooltip ("Route Click through Drive stage (ON) or mix clean post-drive (OFF)");
     clickPreSatAtt = std::make_unique<ButtonAttachment> (apvts, clickPreSat, clickPreSatBtn);
 
-    clickFreqKnob.attach (apvts, clickFreq);
-    clickFilterKnob.attach (apvts, clickFilter);
-    clickPosKnob.attach (apvts, clickPosition);
+    clickFreqKnob.attach    (apvts, clickFreq);
+    clickFreqKnob.setArcStyle (ArcStyle::PointerOnly);
+    clickFilterKnob.attach  (apvts, clickFilter);
+    clickFilterKnob.setArcStyle (ArcStyle::Inverted);
+    clickPosKnob.attach     (apvts, clickPosition);
 
     content.addChildComponent (clickPreSatBtn);
     content.addChildComponent (clickFreqKnob);
     content.addChildComponent (clickFilterKnob);
     content.addChildComponent (clickPosKnob);
 
-    // Tab 2: Sample Layer
-    configureToggle (samplePreSatBtn, Palette::accentSample, 9.2f);
+    // Tab 3: Sample Layer
+    configureToggle (samplePreSatBtn, Palette::accentSample, 10.4f);
     samplePreSatBtn.setTooltip ("Route Sample Layer through Drive stage (ON) or mix clean post-drive (OFF)");
     samplePreSatAtt = std::make_unique<ButtonAttachment> (apvts, samplePreSat, samplePreSatBtn);
 
@@ -847,6 +909,7 @@ BoomulatorAudioProcessorEditor::BoomulatorAudioProcessorEditor (BoomulatorAudioP
     sampleLenKnob.attach   (apvts, sampleLength);
     sampleDecKnob.attach   (apvts, sampleDecay);
     samplePtcKnob.attach   (apvts, samplePitch);
+    monoFreqKnob.attach    (apvts, monoFreq);
 
     content.addChildComponent (sampleSlot);
     content.addChildComponent (samplePreSatBtn);
@@ -855,8 +918,9 @@ BoomulatorAudioProcessorEditor::BoomulatorAudioProcessorEditor (BoomulatorAudioP
     content.addChildComponent (sampleLenKnob);
     content.addChildComponent (sampleDecKnob);
     content.addChildComponent (samplePtcKnob);
+    content.addChildComponent (monoFreqKnob);
 
-    // Tab 3: Dynamics
+    // Tab 4: Dynamics
     velLevelKnob.attach (apvts, velToLevel);
     velPitchKnob.attach (apvts, velToPitch);
     velClickKnob.attach (apvts, velToClick);
@@ -867,7 +931,7 @@ BoomulatorAudioProcessorEditor::BoomulatorAudioProcessorEditor (BoomulatorAudioP
     content.addChildComponent (velClickKnob);
     content.addChildComponent (humanizeKnob);
 
-    // Tab 4: MIDI
+    // Tab 5: MIDI
     midiNoteModeBox.addItemList ({ "All Notes", "Single Note" }, 1);
     midiNoteModeBox.setTooltip ("Trigger on any incoming MIDI note, or restrict to one specific Trigger Note");
     midiNoteModeAtt = std::make_unique<ComboAttachment> (apvts, midiNoteMode, midiNoteModeBox);
@@ -877,7 +941,7 @@ BoomulatorAudioProcessorEditor::BoomulatorAudioProcessorEditor (BoomulatorAudioP
     midiTriggerNoteBox.setTooltip ("MIDI note that triggers Boomulator when Single Note mode is selected");
     midiTriggerNoteAtt = std::make_unique<ComboAttachment> (apvts, midiTriggerNote, midiTriggerNoteBox);
 
-    configureToggle (midiLearnBtn, Palette::accentBody, 9.8f);
+    configureToggle (midiLearnBtn, Palette::accentBody, 10.8f);
     midiLearnBtn.setTooltip ("Click then press a MIDI key or drum pad to assign Trigger Note");
     midiLearnBtn.onClick = [this]
     {
@@ -908,7 +972,7 @@ BoomulatorAudioProcessorEditor::BoomulatorAudioProcessorEditor (BoomulatorAudioP
     // Proportional scaling (80% .. 200%, locked aspect ratio)
     setSize (kBaseWidth, kBaseHeight);
     setResizable (true, true);
-    setResizeLimits (832, 518, 2080, 1296);
+    setResizeLimits (736, 493, 1840, 1232);
     if (auto* boundsConstrainer = getConstrainer())
         boundsConstrainer->setFixedAspectRatio (static_cast<double> (kBaseWidth) / static_cast<double> (kBaseHeight));
 
@@ -924,49 +988,58 @@ BoomulatorAudioProcessorEditor::~BoomulatorAudioProcessorEditor()
 //==============================================================================
 void BoomulatorAudioProcessorEditor::setActiveTab (int tabIndex)
 {
-    activeTab = juce::jlimit (0, 5, tabIndex);
+    activeTab = juce::jlimit (0, 6, tabIndex);
 
-    tabFilterBtn.setToggleState   (activeTab == 0, juce::dontSendNotification);
-    tabClickBtn.setToggleState    (activeTab == 1, juce::dontSendNotification);
-    tabSampleBtn.setToggleState   (activeTab == 2, juce::dontSendNotification);
-    tabDynamicsBtn.setToggleState (activeTab == 3, juce::dontSendNotification);
-    tabMidiBtn.setToggleState     (activeTab == 4, juce::dontSendNotification);
-    tabSignalBtn.setToggleState   (activeTab == 5, juce::dontSendNotification);
+    tabClickBtn.setToggleState    (activeTab == 0, juce::dontSendNotification);
+    tabFilterBtn.setToggleState   (activeTab == 1, juce::dontSendNotification);
+    tabDriveBtn.setToggleState    (activeTab == 2, juce::dontSendNotification);
+    tabSampleBtn.setToggleState   (activeTab == 3, juce::dontSendNotification);
+    tabDynamicsBtn.setToggleState (activeTab == 4, juce::dontSendNotification);
+    tabMidiBtn.setToggleState     (activeTab == 5, juce::dontSendNotification);
+    tabSignalBtn.setToggleState   (activeTab == 6, juce::dontSendNotification);
 
     const bool t0 = (activeTab == 0);
-    lpCutKnob.setVisible (t0);
-    lpResoKnob.setVisible (t0);
-    hpCutKnob.setVisible (t0);
-    filtEnvAmtKnob.setVisible (t0);
-    filtEnvDecKnob.setVisible (t0);
+    clickPreSatBtn.setVisible (t0);
+    clickFreqKnob.setVisible (t0);
+    clickFilterKnob.setVisible (t0);
+    clickPosKnob.setVisible (t0);
 
     const bool t1 = (activeTab == 1);
-    clickPreSatBtn.setVisible (t1);
-    clickFreqKnob.setVisible (t1);
-    clickFilterKnob.setVisible (t1);
-    clickPosKnob.setVisible (t1);
+    lpCutKnob.setVisible (t1);
+    lpResoKnob.setVisible (t1);
+    hpCutKnob.setVisible (t1);
+    filtEnvAmtKnob.setVisible (t1);
+    filtEnvDecKnob.setVisible (t1);
 
     const bool t2 = (activeTab == 2);
-    sampleSlot.setVisible (t2);
-    samplePreSatBtn.setVisible (t2);
-    sampleLvlKnob.setVisible (t2);
-    sampleStartKnob.setVisible (t2);
-    sampleLenKnob.setVisible (t2);
-    sampleDecKnob.setVisible (t2);
-    samplePtcKnob.setVisible (t2);
+    driveCurve.setVisible (t2);
+    driveTypeBox.setVisible (t2);
+    driveAmountKnob.setVisible (t2);
+    driveMixKnob.setVisible (t2);
+    satLpKnob.setVisible (t2);
 
     const bool t3 = (activeTab == 3);
-    velLevelKnob.setVisible (t3);
-    velPitchKnob.setVisible (t3);
-    velClickKnob.setVisible (t3);
-    humanizeKnob.setVisible (t3);
+    sampleSlot.setVisible (t3);
+    samplePreSatBtn.setVisible (t3);
+    sampleLvlKnob.setVisible (t3);
+    sampleStartKnob.setVisible (t3);
+    sampleLenKnob.setVisible (t3);
+    sampleDecKnob.setVisible (t3);
+    samplePtcKnob.setVisible (t3);
+    monoFreqKnob.setVisible (t3);
 
     const bool t4 = (activeTab == 4);
-    midiNoteModeBox.setVisible (t4);
-    midiTriggerNoteBox.setVisible (t4);
-    midiLearnBtn.setVisible (t4);
-    midiChannelBox.setVisible (t4);
-    keytrackBtn.setVisible (t4);
+    velLevelKnob.setVisible (t4);
+    velPitchKnob.setVisible (t4);
+    velClickKnob.setVisible (t4);
+    humanizeKnob.setVisible (t4);
+
+    const bool t5 = (activeTab == 5);
+    midiNoteModeBox.setVisible (t5);
+    midiTriggerNoteBox.setVisible (t5);
+    midiLearnBtn.setVisible (t5);
+    midiChannelBox.setVisible (t5);
+    keytrackBtn.setVisible (t5);
 
     content.repaint (detailCardRect);
 }
@@ -977,6 +1050,9 @@ void BoomulatorAudioProcessorEditor::updateABButtons()
     slotABtn.setToggleState (active == 0, juce::dontSendNotification);
     slotBBtn.setToggleState (active == 1, juce::dontSendNotification);
     copyABBtn.setButtonText (active == 0 ? "A>B" : "B>A");
+    copyABBtn.setTooltip (active == 0
+        ? "Copy current Slot A settings into Slot B for A/B comparison"
+        : "Copy current Slot B settings into Slot A for A/B comparison");
 }
 
 void BoomulatorAudioProcessorEditor::updatePresetLabel()
@@ -988,6 +1064,7 @@ void BoomulatorAudioProcessorEditor::selectPreset (int index)
 {
     audioProcessor.loadPresetByIndex (index);
     updatePresetLabel();
+    driveCurve.repaint();
     sampleSlot.repaint();
     content.repaint (detailCardRect);
 }
@@ -1138,7 +1215,7 @@ void BoomulatorAudioProcessorEditor::timerCallback()
         if (auto* noteParam = apvts.getParameter (midiTriggerNote))
             noteParam->setValueNotifyingHost (noteParam->convertTo0to1 (static_cast<float> (learnedNote)));
         if (auto* modeParam = apvts.getParameter (midiNoteMode))
-            modeParam->setValueNotifyingHost (1.0f); // Switch to Single Note automatically
+            modeParam->setValueNotifyingHost (1.0f);
 
         midiLearnBtn.setToggleState (false, juce::dontSendNotification);
         midiLearnBtn.setButtonText ("LEARN");
@@ -1148,7 +1225,7 @@ void BoomulatorAudioProcessorEditor::timerCallback()
     {
         midiLearnBtn.setToggleState (false, juce::dontSendNotification);
         midiLearnBtn.setButtonText ("LEARN");
-        if (activeTab == 4)
+        if (activeTab == 5)
             content.repaint (detailCardRect);
     }
 
@@ -1160,19 +1237,19 @@ void BoomulatorAudioProcessorEditor::timerCallback()
         midiTriggerNoteBox.setAlpha (singleNote ? 1.0f : 0.52f);
     }
 
-    // Live MIDI activity LED hold (only repaint Tab 4 on state change)
+    // Live MIDI activity LED hold (only repaint Tab 5 on state change)
     const auto midiSnap = audioProcessor.getMidiMonitorSnapshot();
     if (midiSnap.sequence != lastMidiMonitorSeq)
     {
         lastMidiMonitorSeq = midiSnap.sequence;
         midiLedHoldFrames = 14;
-        if (activeTab == 4)
+        if (activeTab == 5)
             content.repaint (detailCardRect);
     }
     else if (midiLedHoldFrames > 0)
     {
         --midiLedHoldFrames;
-        if (midiLedHoldFrames == 0 && activeTab == 4)
+        if (midiLedHoldFrames == 0 && activeTab == 5)
             content.repaint (detailCardRect);
     }
 
@@ -1189,9 +1266,18 @@ void BoomulatorAudioProcessorEditor::timerCallback()
     // Change-gated repaints for active detail tabs (0% idle UI CPU!)
     if (activeTab == 2)
     {
+        driveCurve.refreshIfNeeded();
+        if (! hasInitUiCache || params.driveType != lastDriveTabType)
+        {
+            lastDriveTabType = params.driveType;
+            content.repaint (detailCardRect);
+        }
+    }
+    else if (activeTab == 3)
+    {
         sampleSlot.refreshIfNeeded();
     }
-    else if (activeTab == 4)
+    else if (activeTab == 5)
     {
         if (! hasInitUiCache || params.keytrack != lastMidiTabKeytrack || singleNote != lastMidiTabSingle)
         {
@@ -1200,9 +1286,8 @@ void BoomulatorAudioProcessorEditor::timerCallback()
             content.repaint (detailCardRect);
         }
     }
-    else if (activeTab == 5)
+    else if (activeTab == 6)
     {
-        // Compact FNV-1a hash of the exact fields drawn on the SIGNAL flow diagram
         uint32_t h = 2166136261u;
         auto mix = [&h] (uint32_t v) noexcept { h ^= v; h *= 16777619u; };
         mix (static_cast<uint32_t> (params.clickLevel > 0.005f));

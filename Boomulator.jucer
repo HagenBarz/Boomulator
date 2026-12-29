@@ -31,6 +31,7 @@
         <FILE id="bUi002" name="VisualizerComponent.h" compile="0" resource="0" file="Source/UI/VisualizerComponent.h"/>
         <FILE id="bUi003" name="MeterComponent.h" compile="0" resource="0" file="Source/UI/MeterComponent.h"/>
         <FILE id="bUi004" name="SampleSlotComponent.h" compile="0" resource="0" file="Source/UI/SampleSlotComponent.h"/>
+        <FILE id="bUi005" name="DriveCurveComponent.h" compile="0" resource="0" file="Source/UI/DriveCurveComponent.h"/>
       </GROUP>
     </GROUP>
   </MAINGROUP>

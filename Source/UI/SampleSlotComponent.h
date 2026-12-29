@@ -124,7 +124,7 @@ namespace BoomulatorUI
 
                 // Filename + total duration
                 g.setColour (Palette::textPrimary);
-                g.setFont (juce::Font (juce::FontOptions (11.0f, juce::Font::bold)));
+                g.setFont (juce::Font (juce::FontOptions (12.0f, juce::Font::bold)));
                 g.drawText (sample->name + "  (" + juce::String (juce::roundToInt (totalMs)) + " ms)",
                             titleArea, juce::Justification::centredLeft, true);
 
@@ -172,13 +172,13 @@ namespace BoomulatorUI
             else
             {
                 g.setColour (Palette::textSecondary);
-                g.setFont (juce::Font (juce::FontOptions (10.5f, juce::Font::bold)));
+                g.setFont (juce::Font (juce::FontOptions (11.6f, juce::Font::bold)));
                 g.drawText ("SAMPLE SLOT", titleArea, juce::Justification::centredLeft, true);
 
                 g.setColour (Palette::textDim);
-                g.setFont (juce::Font (juce::FontOptions (10.0f, juce::Font::plain)));
-                g.drawText ("Drop WAV / AIFF / FLAC / OGG here or click LOAD",
-                            waveArea, juce::Justification::centred, true);
+                g.setFont (juce::Font (juce::FontOptions (11.0f, juce::Font::plain)));
+                g.drawFittedText ("Drop WAV / AIFF / FLAC / OGG here or click LOAD",
+                                  waveArea.reduced (4, 0), juce::Justification::centred, 2);
             }
         }
 

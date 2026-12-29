@@ -2,14 +2,13 @@
   ==============================================================================
 
     Boomulator - PluginEditor.h
-    Proportional-scaling Studio UI (1040 x 648):
-      - Unified 3-Phase Kick Generator Card (7 cols):
+    Compact Proportional-Scaling Studio UI (920 x 602):
+      - Top Band: Compact Waveform Display | MASTER (Limiter, Lock, Output, Mono) | Stereo Meter
+      - Core Stage (Full Width, 7 cols):
           1 CLICK | 2 PUNCH (PITCH 2x2 · AMP 2x2 · OSC 2) | 3 TAIL
-      - Right Processing & Output Card (2 cols):
-          DRIVE (API-550 Tandem DRIVE/MIX) | MASTER
-      - Bottom 5-Tab Detail Bay:
-          FILTER | CLICK | SAMPLE | DYNAMICS | SIGNAL
-      - External XML Preset Manager bar matching Room HH-N16 / Studio Spring Reverb
+      - Bottom 7-Tab Detail Bay:
+          DRIVE | FILTER | CLICK | SAMPLE | DYNAMICS | MIDI | SIGNAL
+      - External XML Preset Manager bar
 
   ==============================================================================
 */
@@ -22,14 +21,15 @@
 #include "UI/VisualizerComponent.h"
 #include "UI/MeterComponent.h"
 #include "UI/SampleSlotComponent.h"
+#include "UI/DriveCurveComponent.h"
 #include <memory>
 
 class BoomulatorAudioProcessorEditor  : public juce::AudioProcessorEditor,
                                         private juce::Timer
 {
 public:
-    static constexpr int kBaseWidth  = 1040;
-    static constexpr int kBaseHeight = 648;
+    static constexpr int kBaseWidth  = 920;
+    static constexpr int kBaseHeight = 616;
 
     explicit BoomulatorAudioProcessorEditor (BoomulatorAudioProcessor&);
     ~BoomulatorAudioProcessorEditor() override;
@@ -60,6 +60,7 @@ private:
     BoomulatorAudioProcessor& audioProcessor;
     BoomulatorUI::StudioLookAndFeel lookAndFeel;
     ScaledContentView content;
+    std::unique_ptr<juce::TooltipWindow> tooltipWindow;
 
     // Header: External XML Preset Bar (< [Preset Menu] > [SAVE]), A/B, Trigger
     juce::TextButton                   prevPresetBtn { "<" };
@@ -68,19 +69,23 @@ private:
     juce::TextButton                   savePresetBtn { "SAVE" };
     std::unique_ptr<juce::FileChooser> presetFileChooser;
 
-    juce::TextButton slotABtn   { "A" };
-    juce::TextButton slotBBtn   { "B" };
-    juce::TextButton copyABBtn  { "A>B" };
-    juce::TextButton triggerBtn { "TRIGGER" };
+    juce::TextButton slotABtn    { "A" };
+    juce::TextButton slotBBtn    { "B" };
+    juce::TextButton copyABBtn   { "A>B" };
+    juce::TextButton triggerBtn  { "TRIGGER" };
+    juce::TextButton tooltipsBtn { "?" };
 
-    // Band 2: Visualizer & Dedicated Stereo Meter
+    // Band 2: Compact Visualizer | MASTER (Limiter, Lock, Output) | Stereo Meter
     BoomulatorUI::VisualizerComponent visualizer;
+    juce::ComboBox                    limiterBox;
+    BoomulatorUI::PadlockButton       outputLockBtn;
+    BoomulatorUI::LabeledKnob         outputGainKnob  { "OUTPUT", BoomulatorUI::Palette::accentMaster, BoomulatorUI::KnobTier::Hero };
     BoomulatorUI::MeterComponent      meter;
 
-    // Band 3 — Left Unified 3-Phase Kick Generator (7 columns):
+    // Band 3 — Full-Width 3-Phase Kick Generator (7 columns):
     //   Col  0:   1 CLICK (Type menu + LEVEL / DECAY)
-    //   Cols 1-2: 2 PUNCH · PITCH (SNAP/KEYTRACK/PHASE RESET + START/BASE / DECAY/CURVE)
-    //   Cols 3-4: 2 PUNCH · AMP (DECAY/CURVE / ATTACK/HOLD)
+    //   Cols 1-2: 2 PUNCH · PITCH (SNAP / PHASE RESET + START / BASE / DECAY / CURVE)
+    //   Cols 3-4: 2 PUNCH · AMP (DECAY / CURVE / ATTACK / HOLD)
     //   Col  5:   2 PUNCH · OSC 2 (Vector Waveform Selector over MIX)
     //   Col  6:   3 TAIL (POST-DRIVE + LEVEL / DECAY)
     juce::ComboBox                 clickTypeBox;
@@ -107,40 +112,37 @@ private:
     BoomulatorUI::LabeledKnob      tailLevelKnob   { "LEVEL",       BoomulatorUI::Palette::accentSub,   BoomulatorUI::KnobTier::Hero };
     BoomulatorUI::LabeledKnob      tailDecayKnob   { "DECAY",       BoomulatorUI::Palette::accentSub,   BoomulatorUI::KnobTier::Compact };
 
-    // Band 3 — Right Stage (2 columns: DRIVE | MASTER)
-    juce::ComboBox                   driveTypeBox;
-    BoomulatorUI::ConcentricDualKnob driveTandemKnob { "DRIVE", BoomulatorUI::Palette::accentSat,
-                                                       "MIX",   BoomulatorUI::Palette::accentClick };
-    BoomulatorUI::LabeledKnob        satLpKnob       { "LOWPASS",    BoomulatorUI::Palette::accentSat,    BoomulatorUI::KnobTier::Compact };
-
-    juce::ComboBox                   limiterBox;
-    BoomulatorUI::PadlockButton      outputLockBtn;
-    BoomulatorUI::LabeledKnob        outputGainKnob  { "OUTPUT",     BoomulatorUI::Palette::accentMaster, BoomulatorUI::KnobTier::Hero };
-    BoomulatorUI::LabeledKnob        monoFreqKnob    { "MONO BELOW", BoomulatorUI::Palette::accentSub,    BoomulatorUI::KnobTier::Compact };
-
-    // Band 4: 6-Tab Detail Bay
-    int activeTab = 0; // 0 = Filter, 1 = Click, 2 = Sample, 3 = Dynamics, 4 = MIDI, 5 = Signal
-    juce::TextButton tabFilterBtn   { "FILTER" };
+    // Band 4: 7-Tab Detail Bay
+    int activeTab = 0; // 0 = Click, 1 = Filter, 2 = Drive, 3 = Sample, 4 = Performance, 5 = MIDI, 6 = Signal
     juce::TextButton tabClickBtn    { "CLICK" };
+    juce::TextButton tabFilterBtn   { "FILTER" };
+    juce::TextButton tabDriveBtn    { "DRIVE" };
     juce::TextButton tabSampleBtn   { "SAMPLE" };
-    juce::TextButton tabDynamicsBtn { "DYNAMICS" };
+    juce::TextButton tabDynamicsBtn { "PERFORMANCE" };
     juce::TextButton tabMidiBtn     { "MIDI" };
     juce::TextButton tabSignalBtn   { "SIGNAL" };
 
-    // Tab 0: Filter (5 centered Medium knobs)
+    // Tab 0: Drive (Live Transfer Curve + Mode Selector + separate DRIVE, MIX, POST-SAT LP knobs)
+    BoomulatorUI::DriveCurveComponent driveCurve;
+    juce::ComboBox                    driveTypeBox;
+    BoomulatorUI::LabeledKnob         driveAmountKnob { "DRIVE",   BoomulatorUI::Palette::accentSat,   BoomulatorUI::KnobTier::Medium };
+    BoomulatorUI::LabeledKnob         driveMixKnob    { "MIX",     BoomulatorUI::Palette::accentClick, BoomulatorUI::KnobTier::Medium };
+    BoomulatorUI::LabeledKnob         satLpKnob       { "LOWPASS", BoomulatorUI::Palette::accentSat,   BoomulatorUI::KnobTier::Medium };
+
+    // Tab 1: Filter (5 centered Medium knobs)
     BoomulatorUI::LabeledKnob lpCutKnob      { "LOWPASS",    BoomulatorUI::Palette::accentFilter, BoomulatorUI::KnobTier::Medium };
     BoomulatorUI::LabeledKnob lpResoKnob     { "RESONANCE",  BoomulatorUI::Palette::accentFilter, BoomulatorUI::KnobTier::Medium };
     BoomulatorUI::LabeledKnob hpCutKnob      { "HIGHPASS",   BoomulatorUI::Palette::accentFilter, BoomulatorUI::KnobTier::Medium };
     BoomulatorUI::LabeledKnob filtEnvAmtKnob { "ENV AMOUNT", BoomulatorUI::Palette::accentFilter, BoomulatorUI::KnobTier::Medium };
     BoomulatorUI::LabeledKnob filtEnvDecKnob { "ENV DECAY",  BoomulatorUI::Palette::accentFilter, BoomulatorUI::KnobTier::Medium };
 
-    // Tab 1: Click Shaper
+    // Tab 2: Click Shaper
     juce::TextButton          clickPreSatBtn  { "PRE-DRIVE" };
     BoomulatorUI::LabeledKnob clickFreqKnob   { "FREQUENCY",  BoomulatorUI::Palette::accentClick,  BoomulatorUI::KnobTier::Medium };
     BoomulatorUI::LabeledKnob clickFilterKnob { "LOWPASS",    BoomulatorUI::Palette::accentClick,  BoomulatorUI::KnobTier::Medium };
     BoomulatorUI::LabeledKnob clickPosKnob    { "POSITION",   BoomulatorUI::Palette::accentClick,  BoomulatorUI::KnobTier::Medium };
 
-    // Tab 2: Sample Layer (Waveform Slot + 5 knobs: Level, Start, Length, Decay, Pitch + Pre-Drive)
+    // Tab 3: Sample Layer (Waveform Slot + 6 knobs: Level, Start, Length, Decay, Pitch, Mono Below + Pre-Drive)
     BoomulatorUI::SampleSlotComponent sampleSlot;
     juce::TextButton          samplePreSatBtn { "PRE-DRIVE" };
     BoomulatorUI::LabeledKnob sampleLvlKnob   { "LEVEL",      BoomulatorUI::Palette::accentSample, BoomulatorUI::KnobTier::Medium };
@@ -148,23 +150,23 @@ private:
     BoomulatorUI::LabeledKnob sampleLenKnob   { "LENGTH",     BoomulatorUI::Palette::accentSample, BoomulatorUI::KnobTier::Medium };
     BoomulatorUI::LabeledKnob sampleDecKnob   { "DECAY",      BoomulatorUI::Palette::accentSample, BoomulatorUI::KnobTier::Medium };
     BoomulatorUI::LabeledKnob samplePtcKnob   { "PITCH",      BoomulatorUI::Palette::accentSample, BoomulatorUI::KnobTier::Medium };
+    BoomulatorUI::LabeledKnob monoFreqKnob    { "MONO BELOW", BoomulatorUI::Palette::accentSub,    BoomulatorUI::KnobTier::Medium };
 
-    // Tab 3: Dynamics
+    // Tab 4: Dynamics
     BoomulatorUI::LabeledKnob velLevelKnob   { "TO LEVEL",   BoomulatorUI::Palette::accentSample, BoomulatorUI::KnobTier::Medium };
     BoomulatorUI::LabeledKnob velPitchKnob   { "TO PITCH",   BoomulatorUI::Palette::accentSample, BoomulatorUI::KnobTier::Medium };
     BoomulatorUI::LabeledKnob velClickKnob   { "TO CLICK",   BoomulatorUI::Palette::accentSample, BoomulatorUI::KnobTier::Medium };
     BoomulatorUI::LabeledKnob humanizeKnob   { "VARIATION",  BoomulatorUI::Palette::accentBody,   BoomulatorUI::KnobTier::Medium };
 
-    // Tab 4: MIDI (Note Filter, Trigger Note, MIDI Learn, Channel, Keytrack + Live Monitor)
+    // Tab 5: MIDI (Note Filter, Trigger Note, MIDI Learn, Channel, Keytrack + Live Monitor)
     juce::ComboBox   midiNoteModeBox;
     juce::ComboBox   midiTriggerNoteBox;
     juce::TextButton midiLearnBtn { "LEARN" };
     juce::ComboBox   midiChannelBox;
 
     // Cached card rects inside ScaledContentView
-    juce::Rectangle<int> meterCardRect;
+    juce::Rectangle<int> masterCardRect;
     juce::Rectangle<int> generatorCardRect;
-    juce::Rectangle<int> rightStageCardRect;
     juce::Rectangle<int> detailCardRect;
 
     juce::String lastDisplayedSampleName;
@@ -179,6 +181,7 @@ private:
     bool     hasInitUiCache      = false;
     bool     lastMidiTabKeytrack = false;
     bool     lastMidiTabSingle   = false;
+    int      lastDriveTabType    = -1;
     uint32_t lastSignalTabHash   = 0;
     int      reapTickCounter     = 0;
 

@@ -17,18 +17,18 @@ Structured around the three temporal stages of a kick drum — **1 Click** (tran
   - **1 Click (Transient):** Noise Burst, Sine Ping, or Hybrid click generator with dedicated Level, Decay, Frequency, Lowpass, Pre-Body Position offset (`0 – 12 ms`), and `PRE-DRIVE` routing.
   - **2 Punch (Sine + Osc 2):** Phase-resettable sine core with logarithmic Pitch Envelope (`Start`, `Base`, `Decay`, `Curve`, `Snap to Note`), full Amplitude Envelope (`Attack`, `Hold`, `Decay`, `Curve`), and a phase-locked harmonic **Oscillator 2** (Triangle / bandlimited PolyBLEP Sawtooth) with Mix control.
   - **3 Tail (Clean Low-End):** Independent post-drive sine tail (`Level`, `Decay`) that carries clean sub energy beneath heavily driven kicks without losing weight.
-  - **Click-Free Dual-Voice Choke:** Rapid 3 ms micro-fade voice stealing prevents clicks and bass phase cancellation during fast double kicks.
+  - **Click-Free 4-Voice Choke:** Rapid 4 ms micro-fade voice stealing prevents clicks and bass phase cancellation during fast double kicks.
 - **Character, Filtering & Mastering**
   - **Body Filter (Pre-Drive):** Zero-delay feedback (TPT/Cytomic) State Variable Lowpass with Resonance, bipolar Filter Envelope (`Amount`, `Decay`), and Sub Highpass cleanup.
-  - **2×-Oversampled Saturation (`DRIVE`):** Four selectable curves (**Soft Clip**, **Tube**, **Tape**, **Hard Clip**) with DC blocking, automatic gain compensation, a concentric API-550-style **`DRIVE / MIX`** tandem knob, and a **Post-Drive Lowpass** filter.
-  - **Master Bus:** 4th-order Linkwitz-Riley **Mono-Maker** (`Mono Below` `Off / 15 – 300 Hz`), Output Gain with **Output Lock** (padlock toggle to preserve monitoring level across presets), selectable **Output Protection** (`Off`, `Soft Clip`, `-0.3 dBFS` Brickwall `Limiter`), and real-time stereo **Peak / RMS** metering with Peak Hold.
+  - **2×-Oversampled Saturation (`DRIVE` Tab):** Four selectable curves (**Soft Clip**, **Tube**, **Tape**, **Hard Clip**) with a live transfer-curve display, DC blocking, automatic gain compensation, separate **`DRIVE`** and **`MIX`** controls, and a **Post-Drive Lowpass** filter.
+  - **Master & Metering:** Unified top **Master** section featuring Output Gain with **Output Lock** (padlock toggle to preserve monitoring level across presets), selectable **Output Protection** (`Off`, `Soft Clip`, `-0.3 dBFS` Brickwall `Limiter`), and integrated real-time stereo **Peak / RMS** metering with Peak Hold.
 - **Hybrid Sample Layer**
-  - Drag-and-drop or browse WAV, AIFF, FLAC, and OGG samples with live waveform preview, visual **`START`** and **`LENGTH`** playback window markers (with click-free micro-fades), **`DECAY`**, **`PITCH`** (`±12 st`), **`LEVEL`**, and **`PRE-DRIVE`** routing.
-- **MIDI Routing, Dynamics & Workflow**
+  - Drag-and-drop or browse WAV, AIFF, FLAC, and OGG samples with live waveform preview, visual **`START`** and **`LENGTH`** playback window markers (with click-free micro-fades), **`DECAY`**, **`PITCH`** (`±12 st`), **`LEVEL`**, 4th-order Linkwitz-Riley **`MONO BELOW`** (`Off / 15 – 300 Hz`) for stereo samples, and **`PRE-DRIVE`** routing.
+- **MIDI Routing, Performance & Workflow**
   - Dedicated **`MIDI`** tab with **All Notes / Single Note** trigger filter, 128-note selector, one-click **`MIDI LEARN`**, **MIDI Channel** filter (`Omni` / `Ch 1 – 16`), **`KEYTRACK`** for chromatic 808 basslines, and a live **MIDI Monitor**.
   - MIDI filter settings stay intact when browsing presets while persisting in your DAW project.
-  - **Velocity** sensitivity to Level, Pitch, and Click plus subtle analog **Variation** (Humanize).
-  - Real-time triggered **Oscilloscope** with `CLICK`, `PITCH`, `AMP`, and `TAIL` overlays (click anywhere or press `Space` to audition), live **Signal Flow** diagram tab, **A/B** comparison, and proportional UI scaling (`80% – 200%`).
+  - **`PERFORMANCE`** tab with **Velocity** sensitivity to Level, Pitch, and Click plus subtle analog **Variation** (Humanize).
+  - Real-time triggered **Oscilloscope** with `CLICK`, `PITCH`, `AMP`, and `TAIL` overlays (click anywhere or press `Space` to audition), live **Signal Flow** diagram tab, **A/B** comparison, toggleable hover tooltips (`?`), and proportional UI scaling (`80% – 200%`).
 - **External XML Preset System**
   - **32 curated factory presets** across 6 categories (*Club & House*, *808 & Sub*, *Techno & Heavy*, *Hip-Hop & Lo-Fi*, *Pop, Funk & Acoustic*, *Electro & FX*), auto-seeded as readable XML files with recursive subfolder support, `SAVE` dialog, and `Restore Factory Presets`.
 
@@ -36,16 +36,16 @@ Structured around the three temporal stages of a kick drum — **1 Click** (tran
 
 ## Detail Tabs
 
-The lower detail bay keeps secondary sound-shaping, hybrid sampling, MIDI routing, and signal inspection cleanly organized into six focused tabs:
+The lower detail bay keeps secondary sound-shaping, saturation, hybrid sampling, performance response, MIDI routing, and signal inspection cleanly organized into seven signal-flow-ordered tabs (**`CLICK` · `FILTER` · `DRIVE` · `SAMPLE` · `PERFORMANCE` · `MIDI` · `SIGNAL`**):
 
 | Click Shaper | Sample Layer |
 | :---: | :---: |
 | ![Click Tab](docs/screenshot-click.png) | ![Sample Tab](docs/screenshot-sample.png) |
 | *Pre-Drive routing, frequency, lowpass, and pre-body timing offset.* | *Drag & drop WAV/AIFF/FLAC/OGG with live Start/Length window markers.* |
 
-| Dynamics | MIDI Routing & Learn |
+| Performance | MIDI Routing & Learn |
 | :---: | :---: |
-| ![Dynamics Tab](docs/screenshot-dynamics.png) | ![MIDI Tab](docs/screenshot-midi.png) |
+| ![Performance Tab](docs/screenshot-dynamics.png) | ![MIDI Tab](docs/screenshot-midi.png) |
 | *Velocity sensitivity to Level, Pitch, and Click plus analog Variation.* | *All/Single Note filter, MIDI Learn, Channel filter, Keytrack, and live Monitor.* |
 
 ![Signal Flow Tab](docs/screenshot-signal.png)
@@ -62,12 +62,12 @@ The lower detail bay keeps secondary sound-shaping, hybrid sampling, MIDI routin
 | **2 PUNCH · AMP** | `DECAY` (25 – 2500 ms), `CURVE`, `ATTACK` (0 – 5 ms), `HOLD` (0 – 250 ms) |
 | **2 PUNCH · OSC 2** | `WAVEFORM` (Triangle / Sawtooth), `MIX` |
 | **3 TAIL** | `LEVEL`, `DECAY` (40 – 3500 ms, Post-Drive) |
-| **DRIVE** | `Mode` (Soft Clip / Tube / Tape / Hard Clip), `DRIVE / MIX` (concentric tandem knob), `LOWPASS` (300 Hz – 20 kHz) |
-| **MASTER** | `Protect` (Off / Soft Clip / Limiter), `Output Lock` (padlock), `OUTPUT` (-24 – +6 dB), `MONO BELOW` (Off / 15 – 300 Hz) |
-| **FILTER Tab** | `LOWPASS`, `RESONANCE`, `HIGHPASS`, `ENV AMOUNT`, `ENV DECAY` |
+| **MASTER** | `Protect` (Off / Soft Clip / Limiter), `Output Lock` (padlock), `OUTPUT` (-24 – +6 dB), Stereo Peak/RMS Meter |
 | **CLICK Tab** | `PRE-DRIVE`, `FREQUENCY`, `LOWPASS`, `POSITION` (In Body – Pre 12 ms) |
-| **SAMPLE Tab** | Sample Drop/Load Slot, `PRE-DRIVE`, `LEVEL`, `START`, `LENGTH`, `DECAY`, `PITCH` |
-| **DYNAMICS Tab** | `TO LEVEL`, `TO PITCH`, `TO CLICK`, `VARIATION` |
+| **FILTER Tab** | `LOWPASS`, `RESONANCE`, `HIGHPASS`, `ENV AMOUNT`, `ENV DECAY` |
+| **DRIVE Tab** | Live Transfer Curve, `Mode` (Soft Clip / Tube / Tape / Hard Clip), `DRIVE`, `MIX`, `LOWPASS` (300 Hz – 20 kHz) |
+| **SAMPLE Tab** | Sample Drop/Load Slot, `PRE-DRIVE`, `LEVEL`, `START`, `LENGTH`, `DECAY`, `PITCH`, `MONO BELOW` (Off / 15 – 300 Hz) |
+| **PERFORMANCE Tab** | `TO LEVEL`, `TO PITCH`, `TO CLICK`, `VARIATION` |
 | **MIDI Tab** | `NOTE MODE` (All Notes / Single Note), `TRIGGER NOTE`, `LEARN`, `CHANNEL`, `KEYTRACK`, Live MIDI Monitor |
 | **SIGNAL Tab** | Live block diagram reflecting active stages, pre/post-drive routing, and base tuning |
 

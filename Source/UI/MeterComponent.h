@@ -84,30 +84,30 @@ namespace BoomulatorUI
             auto bounds = getLocalBounds();
 
             // Clip / Limiter LED at top
-            auto ledRect = bounds.removeFromTop (14).reduced (2, 1);
+            auto ledRect = bounds.removeFromTop (15).reduced (2, 1);
             const bool clipped = (clipHoldFrames > 0);
             g.setColour (clipped ? Palette::accentSat : Palette::controlBg);
             g.fillRoundedRectangle (ledRect.toFloat(), 3.0f);
             g.setColour (clipped ? Palette::bgDark : Palette::textDim);
-            g.setFont (juce::Font (juce::FontOptions (8.5f, juce::Font::bold)));
+            g.setFont (juce::Font (juce::FontOptions (9.8f, juce::Font::bold)));
             g.drawText ("LIM", ledRect, juce::Justification::centred, false);
 
             bounds.removeFromTop (4);
 
             // Bottom peak dB numeric readout
-            auto dbArea = bounds.removeFromBottom (14);
+            auto dbArea = bounds.removeFromBottom (15);
             const float maxHold = std::max (holdPeakL, holdPeakR);
             const float maxDb = (maxHold > 1.0e-5f) ? (20.0f * std::log10 (maxHold)) : -60.0f;
             const juce::String dbStr = (maxDb <= -59.5f) ? "-inf" : juce::String (maxDb, 1);
             g.setColour (maxDb > -0.8f ? Palette::accentSat : Palette::textSecondary);
-            g.setFont (juce::Font (juce::FontOptions (9.5f, juce::Font::bold)));
+            g.setFont (juce::Font (juce::FontOptions (10.8f, juce::Font::bold)));
             g.drawText (dbStr, dbArea, juce::Justification::centred, false);
 
             bounds.removeFromBottom (2);
 
             // Stereo meter bars (Left & Right) + tiny dB scale ticks
             const int barGap = 4;
-            const int barW = std::max (8, (bounds.getWidth() - barGap - 16) / 2);
+            const int barW = std::max (8, (bounds.getWidth() - barGap - 18) / 2);
             auto leftBar  = juce::Rectangle<int> (bounds.getX() + 2, bounds.getY(), barW, bounds.getHeight());
             auto rightBar = juce::Rectangle<int> (leftBar.getRight() + barGap, bounds.getY(), barW, bounds.getHeight());
 
@@ -115,7 +115,7 @@ namespace BoomulatorUI
             drawChannelBar (g, rightBar, displayPeakR, displayRmsR, holdPeakR);
 
             // Subtle scale ticks on right margin
-            g.setFont (juce::Font (juce::FontOptions (8.0f, juce::Font::plain)));
+            g.setFont (juce::Font (juce::FontOptions (9.0f, juce::Font::plain)));
             g.setColour (Palette::textDim);
             const float marks[] = { 0.0f, -6.0f, -12.0f, -24.0f, -48.0f };
             for (float db : marks)
@@ -123,7 +123,7 @@ namespace BoomulatorUI
                 const float norm = dbToNorm (db);
                 const int y = bounds.getBottom() - juce::roundToInt (norm * static_cast<float> (bounds.getHeight()));
                 g.drawText (juce::String (juce::roundToInt (std::abs (db))),
-                            rightBar.getRight() + 2, y - 5, 16, 10, juce::Justification::centredLeft, false);
+                            rightBar.getRight() + 2, y - 5, 18, 11, juce::Justification::centredLeft, false);
             }
         }
 

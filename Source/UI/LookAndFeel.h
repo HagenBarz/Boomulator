@@ -45,6 +45,13 @@ namespace BoomulatorUI
         Compact  // Secondary fine-shaping knobs underneath Hero knobs
     };
 
+    enum class ArcStyle
+    {
+        Standard    = 0, // Fills from min -> pointer (or bipolar around 0)
+        Inverted    = 1, // Fills from pointer -> max (EQ-style Lowpass cut indicator)
+        PointerOnly = 2  // No filled arc; clean dial ring + glowing position dot (pitch / frequency)
+    };
+
     class StudioLookAndFeel : public juce::LookAndFeel_V4
     {
     public:
@@ -64,6 +71,9 @@ namespace BoomulatorUI
             setColour (juce::TextButton::textColourOffId, Palette::textPrimary);
             setColour (juce::TextButton::textColourOnId, Palette::bgDark);
             setColour (juce::Label::textColourId, Palette::textPrimary);
+            setColour (juce::TooltipWindow::backgroundColourId, Palette::cardBgDeep);
+            setColour (juce::TooltipWindow::textColourId, Palette::textPrimary);
+            setColour (juce::TooltipWindow::outlineColourId, Palette::accentBody.withAlpha (0.65f));
         }
 
         void drawRotarySlider (juce::Graphics& g, int x, int y, int width, int height,
@@ -114,28 +124,53 @@ namespace BoomulatorUI
             g.strokePath (bgArc, juce::PathStrokeType (strokeW, juce::PathStrokeType::curved,
                                                        juce::PathStrokeType::rounded));
 
-            // Active value arc (bipolar support if min < 0 && max > 0)
-            const bool isBipolar = (slider.getMinimum() < 0.0 && slider.getMaximum() > 0.0);
-            const float zeroPos  = isBipolar
-                ? static_cast<float> ((0.0 - slider.getMinimum()) / (slider.getMaximum() - slider.getMinimum()))
-                : 0.0f;
-            const float zeroAngle = rotaryStartAngle + zeroPos * (rotaryEndAngle - rotaryStartAngle);
+            // Active value arc (Standard / Bipolar / Inverted EQ-Lowpass / PointerOnly)
+            const auto arcStyle = static_cast<ArcStyle> (std::clamp (
+                static_cast<int> (slider.getProperties().getWithDefault ("arcStyle", 0)), 0, 2));
 
-            const float arcStart = isBipolar ? std::min (zeroAngle, angle) : rotaryStartAngle;
-            const float arcEnd   = isBipolar ? std::max (zeroAngle, angle) : angle;
-
-            if (arcEnd - arcStart > 0.005f)
+            if (arcStyle == ArcStyle::PointerOnly)
             {
-                juce::Path valArc;
-                valArc.addCentredArc (centre.x, centre.y, arcRadius, arcRadius, 0.0f,
-                                      arcStart, arcEnd, true);
+                // Clean position marker dot on outer dial ring (no filled level arc)
+                const float dotX = centre.x + std::sin (angle) * arcRadius;
+                const float dotY = centre.y - std::cos (angle) * arcRadius;
+                const float dotR = (tier == KnobTier::Hero) ? 3.2f : 2.6f;
 
-                g.setColour (accent.withAlpha (tier == KnobTier::Hero ? 0.26f : 0.18f));
-                g.strokePath (valArc, juce::PathStrokeType (strokeW + 3.2f, juce::PathStrokeType::curved,
-                                                            juce::PathStrokeType::rounded));
-                g.setColour (accent);
-                g.strokePath (valArc, juce::PathStrokeType (strokeW, juce::PathStrokeType::curved,
-                                                            juce::PathStrokeType::rounded));
+                g.setColour (accent.withAlpha (0.30f));
+                g.fillEllipse (dotX - dotR * 1.9f, dotY - dotR * 1.9f, dotR * 3.8f, dotR * 3.8f);
+                g.setColour (accent.brighter (0.15f));
+                g.fillEllipse (dotX - dotR, dotY - dotR, dotR * 2.0f, dotR * 2.0f);
+            }
+            else
+            {
+                float arcStart = rotaryStartAngle;
+                float arcEnd   = angle;
+
+                if (arcStyle == ArcStyle::Inverted)
+                {
+                    arcStart = angle;
+                    arcEnd   = rotaryEndAngle;
+                }
+                else if (slider.getMinimum() < 0.0 && slider.getMaximum() > 0.0)
+                {
+                    const float zeroPos = static_cast<float> ((0.0 - slider.getMinimum()) / (slider.getMaximum() - slider.getMinimum()));
+                    const float zeroAngle = rotaryStartAngle + zeroPos * (rotaryEndAngle - rotaryStartAngle);
+                    arcStart = std::min (zeroAngle, angle);
+                    arcEnd   = std::max (zeroAngle, angle);
+                }
+
+                if (arcEnd - arcStart > 0.005f)
+                {
+                    juce::Path valArc;
+                    valArc.addCentredArc (centre.x, centre.y, arcRadius, arcRadius, 0.0f,
+                                          arcStart, arcEnd, true);
+
+                    g.setColour (accent.withAlpha (tier == KnobTier::Hero ? 0.26f : 0.18f));
+                    g.strokePath (valArc, juce::PathStrokeType (strokeW + 3.2f, juce::PathStrokeType::curved,
+                                                                juce::PathStrokeType::rounded));
+                    g.setColour (accent);
+                    g.strokePath (valArc, juce::PathStrokeType (strokeW, juce::PathStrokeType::curved,
+                                                                juce::PathStrokeType::rounded));
+                }
             }
 
             // Inner metallic knob cap with subtle depth shadow
@@ -215,12 +250,12 @@ namespace BoomulatorUI
 
         juce::Font getComboBoxFont (juce::ComboBox&) override
         {
-            return juce::Font (juce::FontOptions (11.5f, juce::Font::plain));
+            return juce::Font (juce::FontOptions (12.8f, juce::Font::plain));
         }
 
         juce::Font getTextButtonFont (juce::TextButton& btn, int) override
         {
-            const float sz = static_cast<float> (btn.getProperties().getWithDefault ("fontSize", 11.0f));
+            const float sz = static_cast<float> (btn.getProperties().getWithDefault ("fontSize", 12.2f));
             return juce::Font (juce::FontOptions (sz, juce::Font::bold));
         }
     };
@@ -250,7 +285,7 @@ namespace BoomulatorUI
 
             auto textArea = area.withTrimmedLeft (10.0f).withTrimmedRight (22.0f);
             g.setColour (Palette::textPrimary);
-            g.setFont (juce::Font (juce::FontOptions (12.0f, juce::Font::bold)));
+            g.setFont (juce::Font (juce::FontOptions (13.2f, juce::Font::bold)));
             g.drawFittedText (getButtonText(), textArea.toNearestInt(), juce::Justification::centredLeft, 1);
 
             const float cx = area.getRight() - 12.0f;
@@ -265,7 +300,8 @@ namespace BoomulatorUI
         }
     };
 
-    /** Self-contained labeled rotary knob supporting Hero / Medium / Compact visual tiers. */
+    /** Self-contained labeled rotary knob supporting Hero / Medium / Compact tiers,
+        ArcStyle modes, and clean Title <-> Value swap on hover/drag for larger knobs. */
     class LabeledKnob : public juce::Component
     {
     public:
@@ -279,24 +315,33 @@ namespace BoomulatorUI
                                         juce::MathConstants<float>::pi * 2.75f, true);
             slider.setMouseDragSensitivity (tier == KnobTier::Hero ? 155 : 130);
             slider.getProperties().set ("knobTier", static_cast<int> (tier));
-            slider.onValueChange = [this] { updateValueLabel(); };
+            slider.getProperties().set ("arcStyle", static_cast<int> (ArcStyle::Standard));
+            slider.onValueChange = [this] { updateHeaderLabel(); };
+            slider.onDragStart   = [this] { dragging = true;  updateHeaderLabel(); };
+            slider.onDragEnd     = [this] { dragging = false; updateHeaderLabel(); };
+            slider.addMouseListener (this, false);
             addAndMakeVisible (slider);
 
-            const float titleSize = (tier == KnobTier::Hero) ? 10.8f : (tier == KnobTier::Medium ? 10.0f : 9.2f);
-            const float valSize   = (tier == KnobTier::Hero) ? 11.2f : (tier == KnobTier::Medium ? 10.5f : 9.6f);
+            const float titleSize = (tier == KnobTier::Hero) ? 12.2f : (tier == KnobTier::Medium ? 11.4f : 10.6f);
 
             nameLabel.setText (title, juce::dontSendNotification);
             nameLabel.setJustificationType (juce::Justification::centred);
-            nameLabel.setColour (juce::Label::textColourId,
-                                 tier == KnobTier::Hero ? Palette::textPrimary.withAlpha (0.85f) : Palette::textSecondary);
             nameLabel.setFont (juce::Font (juce::FontOptions (titleSize, juce::Font::bold)));
+            nameLabel.setInterceptsMouseClicks (false, false);
             addAndMakeVisible (nameLabel);
 
-            valueLabel.setJustificationType (juce::Justification::centred);
-            valueLabel.setColour (juce::Label::textColourId,
-                                  tier == KnobTier::Compact ? Palette::textSecondary.brighter (0.25f) : Palette::textPrimary);
-            valueLabel.setFont (juce::Font (juce::FontOptions (valSize, juce::Font::plain)));
-            addAndMakeVisible (valueLabel);
+            updateHeaderLabel();
+        }
+
+        ~LabeledKnob() override
+        {
+            slider.removeMouseListener (this);
+        }
+
+        void setArcStyle (ArcStyle style)
+        {
+            slider.getProperties().set ("arcStyle", static_cast<int> (style));
+            slider.repaint();
         }
 
         void attach (juce::AudioProcessorValueTreeState& apvts, const juce::String& paramId)
@@ -305,31 +350,47 @@ namespace BoomulatorUI
                 apvts, paramId, slider);
             if (auto* param = apvts.getParameter (paramId))
                 slider.setDoubleClickReturnValue (true, static_cast<double> (param->convertFrom0to1 (param->getDefaultValue())));
-            updateValueLabel();
+            updateHeaderLabel();
         }
 
         void setCustomValueFormatter (std::function<juce::String (double)> fn)
         {
             customFormatter = std::move (fn);
-            updateValueLabel();
+            updateHeaderLabel();
         }
 
         void refreshValueText()
         {
-            updateValueLabel();
+            if (hovered || dragging)
+                updateHeaderLabel();
+        }
+
+        void mouseEnter (const juce::MouseEvent&) override
+        {
+            if (! hovered)
+            {
+                hovered = true;
+                updateHeaderLabel();
+            }
+        }
+
+        void mouseExit (const juce::MouseEvent&) override
+        {
+            if (hovered && ! isMouseOver (true))
+            {
+                hovered = false;
+                updateHeaderLabel();
+            }
         }
 
         void resized() override
         {
             auto area = getLocalBounds();
-            const int topH = (tier == KnobTier::Hero) ? 15 : (tier == KnobTier::Medium ? 14 : 12);
-            const int botH = (tier == KnobTier::Hero) ? 16 : (tier == KnobTier::Medium ? 14 : 13);
-
+            const int topH = (tier == KnobTier::Hero) ? 18 : (tier == KnobTier::Medium ? 17 : 15);
             nameLabel.setBounds (area.removeFromTop (topH));
-            valueLabel.setBounds (area.removeFromBottom (botH));
 
-            // Keep knob diameter cleanly constrained to its visual tier so Hero > Medium > Compact always reads clearly
-            const int maxDiam = (tier == KnobTier::Hero) ? 74 : (tier == KnobTier::Medium ? 58 : 42);
+            // Generous knob diameters freed up by on-demand hover/drag value display
+            const int maxDiam = (tier == KnobTier::Hero) ? 88 : (tier == KnobTier::Medium ? 72 : 56);
             const int diam = std::min ({ area.getWidth(), area.getHeight(), maxDiam });
             slider.setBounds (area.withSizeKeepingCentre (diam, diam));
         }
@@ -337,12 +398,24 @@ namespace BoomulatorUI
         juce::Slider& getSlider() noexcept { return slider; }
 
     private:
-        void updateValueLabel()
+        void updateHeaderLabel()
         {
-            if (customFormatter != nullptr)
-                valueLabel.setText (customFormatter (slider.getValue()), juce::dontSendNotification);
+            const bool showValue = hovered || dragging;
+            if (showValue)
+            {
+                const juce::String txt = (customFormatter != nullptr)
+                    ? customFormatter (slider.getValue())
+                    : slider.getTextFromValue (slider.getValue());
+                nameLabel.setColour (juce::Label::textColourId, Palette::textPrimary);
+                nameLabel.setText (txt, juce::dontSendNotification);
+            }
             else
-                valueLabel.setText (slider.getTextFromValue (slider.getValue()), juce::dontSendNotification);
+            {
+                nameLabel.setColour (juce::Label::textColourId,
+                                     tier == KnobTier::Hero ? Palette::textPrimary.withAlpha (0.86f)
+                                                            : Palette::textSecondary);
+                nameLabel.setText (title, juce::dontSendNotification);
+            }
         }
 
         juce::String title;
@@ -350,7 +423,8 @@ namespace BoomulatorUI
         KnobTier tier;
         juce::Slider slider;
         juce::Label nameLabel;
-        juce::Label valueLabel;
+        bool hovered  = false;
+        bool dragging = false;
         std::function<juce::String (double)> customFormatter;
         std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> attachment;
     };
@@ -510,33 +584,33 @@ namespace BoomulatorUI
         g.drawHorizontalLine (headerLineY, fBounds.getX() + 10.0f, fBounds.getRight() - 10.0f);
 
         // Phase & subsection titles
-        g.setFont (juce::Font (juce::FontOptions (11.0f, juce::Font::bold)));
+        g.setFont (juce::Font (juce::FontOptions (12.4f, juce::Font::bold)));
 
         g.setColour (Palette::accentClick.withAlpha (0.95f));
-        g.drawText ("1  CLICK", juce::roundToInt (xClick) + 6, bounds.getY() + 6, juce::roundToInt (colW) - 10, 16,
+        g.drawText ("1  CLICK", juce::roundToInt (xClick) + 6, bounds.getY() + 6, juce::roundToInt (colW) - 10, 17,
                     juce::Justification::centredLeft, false);
 
         g.setColour (Palette::accentBody.withAlpha (0.95f));
         g.drawText (juce::String (juce::CharPointer_UTF8 ("2  PUNCH  \xc2\xb7  PITCH")),
-                    juce::roundToInt (xPitch) + 6, bounds.getY() + 6, juce::roundToInt (colW * 2.0f) - 10, 16,
+                    juce::roundToInt (xPitch) + 6, bounds.getY() + 6, juce::roundToInt (colW * 2.0f) - 10, 17,
                     juce::Justification::centredLeft, false);
 
         g.setColour (Palette::accentAmp.withAlpha (0.95f));
-        g.drawText ("AMP", juce::roundToInt (xAmp) + 6, bounds.getY() + 6, juce::roundToInt (colW * 2.0f) - 10, 16,
+        g.drawText ("AMP", juce::roundToInt (xAmp) + 6, bounds.getY() + 6, juce::roundToInt (colW * 2.0f) - 10, 17,
                     juce::Justification::centredLeft, false);
 
         g.setColour (Palette::accentBody.withAlpha (0.85f));
-        g.drawText ("OSC 2", juce::roundToInt (xOsc2) + 6, bounds.getY() + 6, juce::roundToInt (colW) - 10, 16,
+        g.drawText ("OSC 2", juce::roundToInt (xOsc2) + 6, bounds.getY() + 6, juce::roundToInt (colW) - 10, 17,
                     juce::Justification::centredLeft, false);
 
         g.setColour (Palette::accentSub.withAlpha (0.95f));
-        g.drawText ("3  TAIL", juce::roundToInt (xTail) + 6, bounds.getY() + 6, juce::roundToInt (colW) - 10, 16,
+        g.drawText ("3  TAIL", juce::roundToInt (xTail) + 6, bounds.getY() + 6, juce::roundToInt (colW) - 10, 17,
                     juce::Justification::centredLeft, false);
 
         // Plain non-interactive routing label for 3 TAIL (no button box/border)
-        g.setColour (Palette::textDim.brighter (0.22f));
-        g.setFont (juce::Font (juce::FontOptions (9.0f, juce::Font::bold)));
-        g.drawText ("POST-DRIVE", juce::roundToInt (xTail) + 6, bounds.getY() + 26,
+        g.setColour (Palette::textDim.brighter (0.26f));
+        g.setFont (juce::Font (juce::FontOptions (10.4f, juce::Font::bold)));
+        g.drawText ("POST-DRIVE", juce::roundToInt (xTail) + 6, bounds.getY() + 27,
                     juce::roundToInt (colW) - 12, 18, juce::Justification::centredLeft, false);
     }
 
@@ -638,16 +712,14 @@ namespace BoomulatorUI
         {
             auto area = getLocalBounds();
 
-            // Title aligned with adjacent Hero knobs
-            g.setColour (Palette::textPrimary.withAlpha (0.85f));
-            g.setFont (juce::Font (juce::FontOptions (10.8f, juce::Font::bold)));
-            g.drawText ("WAVEFORM", area.removeFromTop (15), juce::Justification::centred, false);
-
-            // Bottom active waveform caption aligned with adjacent Hero knob value labels
-            const auto valArea = area.removeFromBottom (16);
-            g.setColour (Palette::textPrimary);
-            g.setFont (juce::Font (juce::FontOptions (11.0f, juce::Font::plain)));
-            g.drawText (selectedShape == 0 ? "Triangle" : "Sawtooth", valArea, juce::Justification::centred, false);
+            // Title swaps to active waveform name on hover, matching neighboring Hero knobs
+            const bool showVal = (hoverSide >= 0);
+            g.setColour (showVal ? Palette::textPrimary : Palette::textPrimary.withAlpha (0.86f));
+            g.setFont (juce::Font (juce::FontOptions (12.2f, juce::Font::bold)));
+            const juce::String headerText = showVal
+                ? (selectedShape == 0 ? "Triangle" : "Sawtooth")
+                : "WAVEFORM";
+            g.drawText (headerText, area.removeFromTop (18), juce::Justification::centred, false);
 
             const auto box = getSelectorBox();
             const float halfW = box.getWidth() * 0.5f;
@@ -689,10 +761,9 @@ namespace BoomulatorUI
         juce::Rectangle<float> getSelectorBox() const noexcept
         {
             auto r = getLocalBounds().toFloat();
-            r.removeFromTop (15.0f);
-            r.removeFromBottom (16.0f);
-            const float w = std::min (r.getWidth() - 8.0f, 94.0f);
-            const float h = std::min (r.getHeight() - 10.0f, 46.0f);
+            r.removeFromTop (18.0f);
+            const float w = std::min (r.getWidth() - 10.0f, 102.0f);
+            const float h = std::min (r.getHeight() - 14.0f, 54.0f);
             return r.withSizeKeepingCentre (w, h);
         }
 

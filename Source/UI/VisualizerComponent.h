@@ -18,7 +18,8 @@
 
 namespace BoomulatorUI
 {
-    class VisualizerComponent : public juce::Component
+    class VisualizerComponent : public juce::Component,
+                                public juce::SettableTooltipClient
     {
     public:
         explicit VisualizerComponent (BoomulatorAudioProcessor& proc)
@@ -27,6 +28,7 @@ namespace BoomulatorUI
             scopeData.fill (0.0f);
             setOpaque (true);
             setMouseCursor (juce::MouseCursor::PointingHandCursor);
+            setTooltip ("Click anywhere to audition kick (vertical position = velocity)");
         }
 
         void refreshFromProcessor()
@@ -170,25 +172,25 @@ namespace BoomulatorUI
             // -----------------------------------------------------------------
             // 3. Header Overlay: Legend & Pitch / Time Readout
             // -----------------------------------------------------------------
-            auto headerArea = getLocalBounds().reduced (10, 4).removeFromTop (16);
-            g.setFont (juce::Font (juce::FontOptions (10.5f, juce::Font::bold)));
+            auto headerArea = getLocalBounds().reduced (10, 4).removeFromTop (17);
+            g.setFont (juce::Font (juce::FontOptions (11.2f, juce::Font::bold)));
 
             auto drawLegend = [&] (int x, const juce::String& label, juce::Colour col)
             {
                 g.setColour (col);
-                g.fillEllipse (static_cast<float> (x), static_cast<float> (headerArea.getY() + 4), 6.0f, 6.0f);
+                g.fillEllipse (static_cast<float> (x), static_cast<float> (headerArea.getY() + 5), 6.0f, 6.0f);
                 g.setColour (Palette::textSecondary);
-                g.drawText (label, x + 9, headerArea.getY(), 50, 15, juce::Justification::centredLeft, false);
+                g.drawText (label, x + 9, headerArea.getY(), 46, 16, juce::Justification::centredLeft, false);
             };
 
             drawLegend (headerArea.getX(),       "CLICK", Palette::accentClick);
-            drawLegend (headerArea.getX() + 56,  "PITCH", Palette::accentBody);
-            drawLegend (headerArea.getX() + 112, "AMP",   Palette::accentAmp);
-            drawLegend (headerArea.getX() + 158, "TAIL",  Palette::accentSub);
-            drawLegend (headerArea.getX() + 206, "WAVE",  Palette::textPrimary);
+            drawLegend (headerArea.getX() + 52,  "PITCH", Palette::accentBody);
+            drawLegend (headerArea.getX() + 104, "AMP",   Palette::accentAmp);
+            drawLegend (headerArea.getX() + 148, "TAIL",  Palette::accentSub);
+            drawLegend (headerArea.getX() + 190, "WAVE",  Palette::textPrimary);
 
             g.setColour (Palette::textSecondary);
-            g.drawText (cachedInfoText, headerArea, juce::Justification::centredRight, false);
+            g.drawText (cachedInfoText, headerArea.withTrimmedLeft (242), juce::Justification::centredRight, true);
         }
 
     private:
@@ -331,10 +333,10 @@ namespace BoomulatorUI
             cachedTailFill.closeSubPath();
 
             const juce::String noteStr = BoomulatorParams::frequencyToNoteName (effectiveEnd);
-            cachedInfoText = "BASE " + noteStr + " (" + juce::String (effectiveEnd, 1) + " Hz)";
+            cachedInfoText = noteStr + " (" + juce::String (effectiveEnd, 1) + " Hz)";
             if (params.keytrack)
-                cachedInfoText += "  [KEYTRACK]";
-            cachedInfoText += "   |   " + juce::String (juce::roundToInt (windowMs)) + " ms   |   CLICK TO TRIGGER";
+                cachedInfoText += " [KT]";
+            cachedInfoText += "  |  " + juce::String (juce::roundToInt (windowMs)) + " ms";
         }
 
         BoomulatorAudioProcessor& processor;
